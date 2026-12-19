@@ -549,3 +549,4 @@ table.box tr.bt-mine td { background: color-mix(in srgb, var(--accent) 14%, tran
 .fr-gift { position: relative; }
 .fr-gift .fr-x { margin: -4px 0 12px; }
 .fr-board tr.fr-me td { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.bt-tails { gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
