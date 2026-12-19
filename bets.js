@@ -454,6 +454,7 @@ window.Bets = (() => {
       <form class="card bt-form" id="bt-form" data-bets>
         <div class="bt-scan">
           <label class="btn ghost bt-filebtn">📷 Read a screenshot<input type="file" accept="image/*" id="bt-file" hidden></label>
+          <button type="button" class="btn ghost" data-bt-paste>📋 Paste a copied photo</button>
           <span class="small" id="bt-scan-msg">${esc(scanMsg)}</span>
         </div>
         ${d.ocr ? `<details class="small bt-ocr"><summary>What the app read from the screenshot</summary><pre>${esc(d.ocr)}</pre></details>` : ''}
@@ -557,7 +558,7 @@ window.Bets = (() => {
   /* ---------- reading a screenshot ---------- */
   let scanMsg = '', ocrWorker = null;
   const OCR_BASE = new URL('vendor/ocr/', location.href).href;
-  async function ocr(image) {
+  async function ocr(image, mode) {
     if (!window.Tesseract) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = OCR_BASE + 'tesseract.min.js'; s.onload = res; s.onerror = () => rej(new Error('Couldn\'t load the screenshot reader.')); document.head.appendChild(s); });
     if (!ocrWorker) {
       ocrWorker = await window.Tesseract.createWorker('eng', 1, {
@@ -566,22 +567,23 @@ window.Bets = (() => {
       });
     }
     // Phone screenshots are tall and narrow; a larger, grayscale copy reads more reliably.
-    const big = await prep(image);
-    const { data } = await ocrWorker.recognize(big);
+    const { data } = await ocrWorker.recognize(await prep(image, mode));
     return data.text || '';
   }
-  async function prep(src) {
+  async function prep(src, mode) {
     const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('That file isn\'t an image.')); i.src = src; });
-    const scale = img.width < 1000 ? 2 : 1;
+    // mode 'top': just the banner across the top, where shared bets put the parlay's odds.
+    const sh = mode === 'top' ? Math.round(img.height * 0.16) : img.height;
+    const scale = mode === 'top' ? 2 : img.width < 1000 ? 2 : 1;
     const c = document.createElement('canvas');
-    c.width = img.width * scale; c.height = img.height * scale;
+    c.width = img.width * scale; c.height = sh * scale;
     const x = c.getContext('2d');
-    x.drawImage(img, 0, 0, c.width, c.height);
+    x.drawImage(img, 0, 0, img.width, sh, 0, 0, c.width, c.height);
     const px = x.getImageData(0, 0, c.width, c.height), a = px.data;
     // Grayscale, then flip dark-mode screenshots to dark text on light.
     let sum = 0;
     for (let i = 0; i < a.length; i += 4) { const g = 0.299 * a[i] + 0.587 * a[i + 1] + 0.114 * a[i + 2]; a[i] = a[i + 1] = a[i + 2] = g; sum += g; }
-    if (sum / (a.length / 4) < 110) for (let i = 0; i < a.length; i += 4) a[i] = a[i + 1] = a[i + 2] = 255 - a[i];
+    if (mode !== 'keep' && sum / (a.length / 4) < 110) for (let i = 0; i < a.length; i += 4) a[i] = a[i + 1] = a[i + 2] = 255 - a[i];
     x.putImageData(px, 0, 0);
     return c.toDataURL('image/png');
   }
@@ -591,7 +593,12 @@ window.Bets = (() => {
     try {
       if (typeof WebAssembly !== 'object') throw new Error('This phone can\'t read screenshots. Enter the bet by hand.');
       setScan('Getting the screenshot reader ready…');
-      const text = await ocr(src);
+      let text = await ocr(src);
+      // Shared bets put the parlay's odds in a colored banner the full read can skip: read it alone.
+      if (!/(parlay|\bleg|same\s*game|sgp)[^\n]*[+\-−–]\d{3,5}/i.test(text)) {
+        const top = await ocr(src, 'top').catch(() => '');
+        if (/(parlay|\bleg|same\s*game|sgp)/i.test(top) && ODDS_RE.test(` ${top} `)) text = top.trim() + '\n' + text;
+      }
       setScan('Matching teams and games…');
       const parsed = await parseSlip(text);
       draft.ocr = text.trim();
@@ -604,11 +611,35 @@ window.Bets = (() => {
       if (parsed.book) draft.book = parsed.book;
       const missing = parsed.legs.filter((l) => !l.gameId && l.market !== 'other').length;
       scanMsg = !parsed.legs.length ? 'Couldn\'t find a bet in that screenshot. Enter it below, or try a closer crop of the bet slip.'
-        : `Read ${parsed.legs.length > 1 ? `${parsed.legs.length} legs` : 'the bet'}. ${missing ? `Pick the game for ${missing === 1 ? 'one leg' : `${missing} legs`}, then check` : 'Check'} everything before saving.`;
+        : `Read ${parsed.legs.length > 1 ? `${parsed.legs.length} legs` : 'the bet'}. ${missing ? `Pick the game for ${missing === 1 ? 'one leg' : `${missing} legs`}, then check` : 'Check'} everything${parsed.stake ? '' : ', add your stake,'} before saving.`;
     } catch (e) {
       scanMsg = e.message || 'Couldn\'t read that screenshot.';
     }
     if (/^#\/bets\/(new|scan|edit)/.test(location.hash)) rerenderForm(); else { location.hash = '#/bets/new'; }
+  }
+
+  // A bet slip image copied in another app (FanDuel's Share → Copy, or a copied screenshot).
+  async function pasteImage() {
+    const none = 'No copied photo found. In FanDuel, tap Share on the bet, then Copy (or copy a screenshot), and try again.';
+    if (native?.clipboardImage) {
+      setScan('Getting the copied photo…');
+      let img = '';
+      try { img = native.clipboardImage(); } catch {}
+      return img ? readImage(img) : setScan(none);
+    }
+    try {
+      if (!navigator.clipboard?.read) throw new Error();
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find((t) => t.startsWith('image/'));
+        if (!type) continue;
+        const blob = await item.getType(type);
+        const url = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
+        return readImage(url);
+      }
+      setScan(none);
+    } catch {
+      setScan('This browser won\'t share copied photos. Save the photo and use Read a screenshot instead.');
+    }
   }
 
   /* ---------- turning bet-slip text into bets ---------- */
@@ -662,29 +693,61 @@ window.Bets = (() => {
   const BOOKS = [['fanduel', 'FanDuel'], ['draftkings', 'DraftKings'], ['betmgm', 'BetMGM'], ['caesars', 'Caesars'], ['espn bet', 'ESPN BET'], ['fanatics', 'Fanatics']];
 
   async function parseSlip(text) {
-    const lines = text.split(/\n/).map((s) => s.replace(/[|]/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const raw = text.split(/\n/).map((s) => s.replace(/[|]/g, ' ').replace(/\s+/g, ' ').trim()
+      .replace(/^[^A-Za-z0-9+\-−–$]+/, '').replace(/^\d{1,2}[.)]\s+(?=[A-Z])/, '') // stray marks the reader picks up from icons
+      .replace(/^(?![A-Z]{2,}\s)\S{1,4}\s+(?=(?:[A-Z]{2,}\s+){1,}[A-Z]{2,}$)/, '') // "Cre ANY TIME TOUCHDOWN SCORER"
+      .replace(/\s(?:lll|Ill|IIl|lIl|1ll)(?=\s|$)/, ' III').replace(/\s(?:ll|Il|lI)(?=\s|$)/, ' II')).filter(Boolean);
+    // "James Cook" over "ANY TIME TOUCHDOWN SCORER": one selection.
+    const YES_LINE = /^(any\s*time|anytime|first|1st|last)\s*(td|touchdown|goal)\s*(scorer)?$|^to\s*score(\s*a)?\s*(td|touchdown|goal)$/i;
+    const NAME_LINE = /^[A-Z][A-Za-z.'’-]+(\s[A-Z][A-Za-z.'’-]+){1,3}$/;
+    // The player's name in a line with icon marks around it ("We D'Andre Swift ®", "40% Luther Burden III ®").
+    const nameIn = (s) => {
+      const ms = s.match(/[A-Z][A-Za-z.'’-]*[a-z][A-Za-z.'’-]*(?:\s(?:[A-Z][A-Za-z.'’-]+|III|II|IV|Jr\.?|Sr\.?)){1,3}/g) || [];
+      let n = ms.sort((x, y) => y.length - x.length)[0] || '';
+      if (/^[A-Z][a-z]\s/.test(n) && n.split(' ').length > 2) n = n.slice(3); // a stray "We" or "Or" before the name
+      return n;
+    };
+    const STAT_PHRASE = /(any\s*time|anytime)\s*(td|touchdown|goal)|over\s*\d|under\s*\d/i;
+    const lines = [];
+    for (let i = 0; i < raw.length; i++) {
+      // A summary of the picks on one line ("James Cook Any Time Touchdown Scorer, Josh Allen Any…"): the legs follow.
+      if (STAT_PHRASE.test(raw[i]) && (/,/.test(raw[i]) || /(\.\.\.|…)$/.test(raw[i]))) continue;
+      if (YES_LINE.test(raw[i + 1] || '') && nameIn(raw[i])) { lines.push(`${nameIn(raw[i])} ${raw[i + 1]}`); i++; continue; }
+      // A jersey number or icon read as its own line can sit between the name and the pick.
+      if (YES_LINE.test(raw[i + 2] || '') && nameIn(raw[i]) && !/[a-z]{3}/i.test(raw[i + 1])) { lines.push(`${nameIn(raw[i])} ${raw[i + 2]}`); i += 2; continue; }
+      if (YES_LINE.test(raw[i]) || (!/[a-z]{3}/i.test(raw[i]) && YES_LINE.test(raw[i + 1] || ''))) continue; // a pick whose name wasn't read: don't guess
+      lines.push(raw[i]);
+    }
     const full = lines.join('\n');
     const lowFull = full.toLowerCase();
     const out = { legs: [], stake: '', odds: '', book: '' };
     out.book = (BOOKS.find(([k]) => lowFull.replace(/\s/g, '').includes(k.replace(/\s/g, ''))) || [])[1] || '';
     const money = (re) => { const m = full.match(re); return m ? parseFloat(m[1].replace(/,/g, '')) : ''; };
-    out.stake = money(/(?:total\s*)?(?:wager|stake|risk|bet\s*amount|wagered)\s*:?\s*\$\s?([\d,]+(?:\.\d{1,2})?)/i) || money(/\$\s?([\d,]+(?:\.\d{2})?)\s*(?:total\s*)?(?:wager|stake|bet\b)/i);
-    const payout = money(/(?:to\s*win|potential\s*(?:win|payout)|total\s*payout|payout|returns?)\s*:?\s*\$\s?([\d,]+(?:\.\d{1,2})?)/i);
+    out.stake = money(/(?:total\s*)?(?:wager|stake|risk|bet\s*amount|wagered)\s*:?\s*\$\s?([\d,]+(?:\.\d{1,2})?)/i) || money(/\$\s?([\d,]+(?:\.\d{2})?)[ \t]*(?:total[ \t]*)?(?:wager|stake|bet(?![ \t]*id)\b)/i);
+    let payout = money(/(?:to\s*win|potential\s*(?:win|payout)|total\s*payout|payout|returns?)\s*:?\s*\$\s?([\d,]+(?:\.\d{1,2})?)/i);
+    // FanDuel's My Bets: "$4.85   $59.70" over "TOTAL CHARGED: $5.00   TOTAL PAYOUT". The first is the wager.
+    const li = lines.findIndex((s, i) => i > 0 && /charged|wager|stake/i.test(s) && /payout|to\s*win/i.test(s) && /^\$\s?[\d,]+\.\d{2}\s+\$\s?[\d,]+\.\d{2}$/.test(lines[i - 1]));
+    if (li > 0) { const [a, b] = lines[li - 1].match(/[\d,]+\.\d{2}/g).map((x) => parseFloat(x.replace(/,/g, ''))); out.stake = a; payout = b; }
     const isParlay = /parlay|\b\d+\s*leg|same\s*game|\bsgp\b/i.test(full);
 
     const all = (await Promise.all([...PRO, ...COLLEGE].map(teamsFor))).flat();
     const pro = all.filter((t) => PRO.includes(t.sport));
 
     // A new leg starts on a line that names a selection: odds, a spread, Over/Under, or "50+".
-    const isSel = (s) => ODDS_RE.test(` ${s} `) || /^(over|under|o|u)\s*\d/i.test(s) || /\b(over|under)\s+\d/i.test(s) || /\s[+\-−–]\d{1,2}(\.5)?(\s|$)/.test(` ${s} `) || /\d+\+\s*(yds|yards|pts|points|rec|receptions|reb|ast)/i.test(s);
+    const isSel = (s) => /(any\s*time|anytime)\s*(td|touchdown|goal)/i.test(s) || ODDS_RE.test(` ${s} `) || /^(over|under|o|u)\s*\d/i.test(s) || /\b(over|under)\s+\d/i.test(s) || /\s[+\-−–]\d{1,2}(\.5)?(\s|$)/.test(` ${s} `) || /\d+\+\s*(yds|yards|pts|points|rec|receptions|reb|ast)/i.test(s);
     const blocks = [];
+    const MATCHUP = /\s(@|at|vs\.?|v)\s/i;
+    let lastMatchup = '';
     for (const s of lines) {
+      if (MATCHUP.test(s) && !isSel(s)) lastMatchup = s;
       if (/^(\d+\s*leg|parlay|same\s*game|sgp)/i.test(s) && ODDS_RE.test(` ${s} `)) { out.odds ||= oddsOf(s); continue; }
       if (/wager|stake|payout|to\s*win|bet\s*id|placed|cash\s*out/i.test(s)) { if (!out.odds && /odds/i.test(s)) out.odds = oddsOf(s); continue; }
-      if (isSel(s) && !/^@|^at\s/i.test(s)) blocks.push({ sel: s, ctx: [] });
+      if (isSel(s) && !/^@|^at\s/i.test(s)) blocks.push({ sel: s, ctx: [], shared: lastMatchup });
       else if (blocks.length) blocks[blocks.length - 1].ctx.push(s);
     }
     for (const b of blocks) {
+      // A same game parlay names the game once, above its legs.
+      if (b.shared && !b.ctx.some((x) => MATCHUP.test(x))) b.ctx.push(b.shared);
       const leg = await legFrom(b, all, pro);
       if (leg) out.legs.push(leg);
     }
@@ -721,7 +784,7 @@ window.Bets = (() => {
     const plus = b.sel.match(/(\d+)\+/);
     const stat = (STAT_WORDS.find(([re]) => re.test(text)) || [])[1];
     const spread = ` ${selNoOdds} `.match(/\s([+\-−–]\d{1,2}(?:\.5)?)(?=\s)/);
-    const playerName = (selNoOdds.split(/\s(over|under|o\d|u\d|\d+\+|to\s+score|anytime)/i)[0] || '').trim();
+    const playerName = (selNoOdds.split(/\s(over|under|o\d|u\d|\d+\+|to\s+score|any\s*time|first|1st|last)\b/i)[0] || '').trim();
     const looksPlayer = /^[A-Z][A-Za-z.'’-]+(\s[A-Z][A-Za-z.'’-]+){1,3}$/.test(playerName) && !findTeams(playerName, all).length;
     if (stat && (looksPlayer || /player|prop/i.test(lowT))) {
       Object.assign(leg, { market: 'prop', player: playerName, stat, ou: ou && /^u/i.test(ou[1]) ? 'under' : 'over', line: ou ? +ou[2] : plus ? +plus[1] - 0.5 : '' });
@@ -767,6 +830,7 @@ window.Bets = (() => {
   /* ---------- events ---------- */
   function onClick(e) {
     const t = e.target;
+    if (t.closest('[data-bt-paste]')) { pasteImage(); return true; }
     const legBtn = t.closest('[data-bt-leg]');
     if (legBtn) {
       const [bid, lid, res] = legBtn.dataset.btLeg.split(':');
@@ -835,6 +899,16 @@ window.Bets = (() => {
     if (location.hash === '#/bets/scan') sharedImage = native?.takeSharedImage?.() || null; // opened by Share → Gridiron Desk
   }
   // Android: a screenshot shared to the app.
+  // Pasting (Ctrl+V, or Paste from the keyboard) an image anywhere on the bet form.
+  document.addEventListener('paste', (e) => {
+    if (!document.getElementById('bt-form')) return;
+    const f = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith('image/'))?.getAsFile();
+    if (!f) return;
+    e.preventDefault();
+    const r = new FileReader();
+    r.onload = () => readImage(r.result);
+    r.readAsDataURL(f);
+  });
   // Android: a screenshot picked in "Read a screenshot" or shared to the app (Share → Gridiron Desk).
   window.addEventListener('gd-shared-image', () => {
     const img = native?.takeSharedImage?.();
@@ -843,5 +917,5 @@ window.Bets = (() => {
     else { sharedImage = img; if (location.hash === '#/bets/scan') rerender(); else location.hash = '#/bets/scan'; }
   });
 
-  return { init, view, forGame, onClick, afterRender, state, legText, evalLeg, settle, profit, parseSlip, _draft: () => draft, readImage };
+  return { init, view, forGame, onClick, afterRender, state, legText, evalLeg, settle, profit, parseSlip, _draft: () => draft, readImage, _ocr: ocr };
 })();
