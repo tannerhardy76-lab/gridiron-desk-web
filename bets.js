@@ -1181,13 +1181,13 @@ window.Bets = (() => {
         : !e || e.state === 'pre' ? '' : `<span class="bt-badge ${e.standing === 'win' ? 'win' : e.standing === 'lose' && !notYet ? 'lose' : ''}">${e.standing === 'win' ? 'Winning' : notYet ? 'Not yet' : e.standing === 'lose' ? 'Losing' : 'Live'}</span>`;
       const g = e?.g;
       const game = l.gameId ? `<a class="small tlink" href="#/game/${esc(l.sport)}/${esc(l.gameId)}">${esc(l.away?.abbr || l.away?.name || '')} ${g && g.state !== 'pre' ? g.a : ''} @ ${esc(l.home?.abbr || l.home?.name || '')} ${g && g.state !== 'pre' ? g.h : ''}${(() => { const w = g ? (g.state === 'pre' ? when(g.date) : g.detail) : when(l.date); return w ? ` · ${esc(w)}` : ''; })()}</a>` : '';
-      return `<div class="bt-leg"><div class="bt-l1"><b>${esc(legText(l))}</b>${l.odds && b.legs.length > 1 ? ` <span class="small">${fmtOdds(l.odds)}</span>` : ''} ${badge}</div>
-        ${game}${e?.text && !res ? ` <span class="small bt-txt">· ${esc(e.text)}</span>` : ''}${res ? '' : bar(l, e)}</div>`;
+      return `<div class="bt-leg">${legIcon(res, e)}<div class="bt-lb"><div class="bt-l1"><b>${esc(legText(l))}</b>${l.odds && b.legs.length > 1 ? ` <span class="small">${fmtOdds(l.odds)}</span>` : ''} ${res ? '' : badge}</div>
+        ${game}${e?.text && !res ? ` <span class="small bt-txt">· ${esc(e.text)}</span>` : ''}${res ? '' : bar(l, e)}</div></div>`;
     }).join('');
     const st = b.status === 'open' ? '' : `<span class="bt-badge ${b.status}">${{ won: 'Won', lost: 'Lost', push: 'Push', void: 'Void', cashout: 'Cashed out' }[b.status] || ''}</span>`;
     const u = b.u != null && b.status !== 'open' ? `<b class="${b.u > 0 ? 'bt-up' : b.u < 0 ? 'bt-down' : ''}">${b.u > 0 ? '+' : ''}${b.u}u</b>` : '';
-    return `<div class="card bt"><div class="bt-head"><span class="small">${who ? `<b>${esc(who)}</b> · ` : ''}${b.legs.length > 1 ? `${b.legs.length}-leg parlay` : 'Single'}${b.book ? ` · ${esc(b.book)}` : ''}</span><span class="bt-odds">${fmtOdds(b.odds)}</span>${st}</div>
-      ${legs}<div class="bt-foot"><span class="small">${u || (b.status === 'open' ? (dec(b.odds) ? `Pays +${Math.round((dec(b.odds) - 1) * 100) / 100}u` : '') : '')}</span>${b.status === 'open' ? tailButtons(b) : ''}</div></div>`;
+    return `<div class="card bt fr-bet ${b.status !== 'open' ? 'tone-' + b.status : ''}"><div class="bt-head"><span class="small">${who ? `<b>${esc(who)}</b> · ` : ''}${b.legs.length > 1 ? `${b.legs.length}-leg parlay` : 'Single'}${b.book ? ` · ${esc(b.book)}` : ''}</span><span class="bt-odds">${fmtOdds(b.odds)}</span>${st}</div>
+      <div class="bt-legs">${legs}</div><div class="bt-foot"><span class="small">${u || (b.status === 'open' ? (dec(b.odds) ? `Pays +${Math.round((dec(b.odds) - 1) * 100) / 100}u` : '') : '')}</span>${b.status === 'open' ? tailButtons(b) : ''}</div></div>`;
   }
   // With a share link: "Tail in FanDuel" (or DraftKings, Fanatics) opens that app with the picks on your slip and starts tracking the bet here.
   function tailButtons(b) {
