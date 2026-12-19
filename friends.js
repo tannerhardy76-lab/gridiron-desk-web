@@ -239,7 +239,7 @@ window.Friends = (() => {
     open.sort((x, y) => order(x) - order(y) || Math.min(...x.b.legs.map((l) => +new Date(l.date) || 9e15)) - Math.min(...y.b.legs.map((l) => +new Date(l.date) || 9e15)));
 
     const you = `<section class="card fr-you"><div><span class="small">Your friend code</span><b class="fr-code">${esc(showCode(p.code))}</b><span class="small">You're <b>${esc(p.name)}</b> · <a href="#" data-fr-rename>Change name</a></span></div>
-        <div class="row"><button type="button" class="ghost" data-fr-copy="${esc(showCode(p.code))}">Copy</button>${navigator.share ? `<button type="button" data-fr-share="${esc(showCode(p.code))}">Send to a friend</button>` : ''}</div></section>
+        <div class="fr-btns"><button type="button" class="ghost" data-fr-copy="${esc(showCode(p.code))}">Copy</button><button type="button" data-fr-share="${esc(showCode(p.code))}">Share</button></div></section>
       <form id="fr-add" class="row fr-add"><input id="fr-code" placeholder="Friend's code" aria-label="Friend's code, like ABCD-2345" autocomplete="off" autocapitalize="characters" required><button type="submit" ${ui.busy ? 'disabled' : ''}>Add friend</button></form>${msgs()}`;
     const gifts = all.gifts || [];
     const giftInfo = gifts.length ? await B().evalBets(gifts.map((g) => g.bet)) : {};
@@ -294,7 +294,13 @@ window.Friends = (() => {
     const c = t.closest('[data-fr-copy]');
     if (c) { navigator.clipboard?.writeText(c.dataset.frCopy).then(() => { ui.note = 'Copied your friend code.'; route(); }, () => {}); return true; }
     const sh = t.closest('[data-fr-share]');
-    if (sh) { navigator.share({ text: `Add me on Gridiron Desk so we can see each other's bets. My friend code: ${sh.dataset.frShare}` }).catch(() => {}); return true; }
+    if (sh) {
+      const text = `Add me on Gridiron Desk so we can see each other's bets. My friend code: ${sh.dataset.frShare}\nGet the app: https://tannerhardy76-lab.github.io/gridiron-desk-web/`;
+      if (native?.shareText) native.shareText(text);
+      else if (navigator.share) navigator.share({ text }).catch(() => {});
+      else navigator.clipboard?.writeText(text).then(() => { ui.note = 'Copied a message with your friend code. Paste it to a friend.'; route(); }, () => {});
+      return true;
+    }
     if (t.closest('[data-fr-close]')) { document.getElementById('sheet')?.close(); return true; }
     const sd = t.closest('[data-fr-send]');
     if (sd) { openSendSheet(sd.dataset.frSend); return true; }

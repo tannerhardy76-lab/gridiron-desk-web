@@ -551,3 +551,4 @@ table.box tr.bt-mine td { background: color-mix(in srgb, var(--accent) 14%, tran
 .fr-board tr.fr-me td { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .bt-tails { gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .nav-badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 5px; padding: 0 5px; border-radius: 9px; background: #e5484d; color: #fff; font: 700 11px/1 Inter, sans-serif; vertical-align: 1px; }
+.fr-btns { display: grid; gap: 8px; min-width: 110px; }
