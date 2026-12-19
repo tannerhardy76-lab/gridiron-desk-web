@@ -376,3 +376,30 @@ table.pcmp td, table.pcmp thead th { vertical-align: top; overflow-wrap: anywher
 table.pcmp td.cmp-win { background: color-mix(in srgb, var(--win) 16%, transparent); font-weight: 700; }
 .cmp-spark { display: flex; align-items: flex-end; gap: 3px; height: 36px; margin: 8px 0 2px; }
 .cmp-spark i { flex: 1; max-width: 14px; background: var(--accent); border-radius: 2px 2px 0 0; }
+
+/* team links, head to head, team pages */
+a.tlink { color: inherit; text-decoration: none; }
+a.tlink:hover { text-decoration: underline; }
+.h2h, .sch { display: grid; gap: 6px; }
+.h2h-row, .sch-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; color: inherit; text-decoration: none; }
+.h2h-row > span:last-child { display: inline-flex; align-items: center; gap: 6px; }
+.h2h .mute { color: var(--mute); font-weight: 500; }
+.forms { display: grid; gap: 8px; }
+.form-row { display: flex; align-items: center; gap: 8px; }
+.form-row b { min-width: 3em; }
+.form { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 6px; background: var(--chip); color: var(--ink); text-decoration: none; font-weight: 700; font-size: 13px; }
+.form.w { background: color-mix(in srgb, var(--win) 22%, transparent); color: var(--win); }
+.form.l { background: color-mix(in srgb, var(--loss) 18%, transparent); color: var(--loss); }
+.sch-d { width: 7.5em; flex: none; }
+.sch-o { flex: 1; display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sch-r { text-align: right; white-space: nowrap; }
+.sch-row.live { border-color: var(--loss); }
+.wl-w { color: var(--win); } .wl-l { color: var(--loss); }
+.team-band .lg.big { width: 56px; height: 56px; }
+.hs.sm { width: 28px; height: 28px; }
+/* waiver helper */
+.wv-card { margin: 8px 0 18px; }
+.wv-card h3 { margin-top: 0; }
+.wv { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.wv-d { display: grid; justify-items: end; text-align: right; }
+.wv-g { color: var(--win); font-size: 18px; }

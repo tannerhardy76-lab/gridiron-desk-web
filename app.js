@@ -241,7 +241,7 @@
 
   /* ---------- views ---------- */
   let token = 0;
-  const areaOf = (p0) => (!p0 ? 'start' : p0 === 'scores' || p0 === 'game' ? 'scores' : p0 === 'settings' ? 'settings' : 'fantasy');
+  const areaOf = (p0) => (!p0 ? 'start' : p0 === 'scores' || p0 === 'game' || p0 === 'team' ? 'scores' : p0 === 'settings' ? 'settings' : 'fantasy');
   async function route() {
     const my = ++token;
     const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
@@ -270,6 +270,7 @@
       else if (area === 'settings') html = await settingsView();
       else if (parts[0] === 'scores') html = await Scores.list(parts[1], parts[2]);
       else if (parts[0] === 'game') html = await Scores.game(parts[1], parts[2], parts[3]);
+      else if (parts[0] === 'team') html = await Scores.team(parts[1], parts[2], parts[3]);
       else if (parts[0] === 'league' && parts[1]) html = await leagueView(parts[1], parts[2] || 'matchups', parts[3]);
       else if (parts[0] === 'players') html = await playersView();
       else if (parts[0] === 'compare') html = await compareView(parts[1], parts[2]);
@@ -393,7 +394,7 @@
       const s = Scores.sport(f.sport);
       const on = Scores.isFollowedKey(f.sport, f.id);
       return `<div class="fav">${f.logo ? `<img class="lg" src="${esc(f.logo)}" alt="">` : '<span class="lg"></span>'}
-        <div class="fav-n"><b>${esc(f.name)}</b><div class="small">${esc(s?.label || f.sport)}</div></div>
+        <div class="fav-n"><a class="tlink" href="#/team/${esc(f.sport)}/${esc(f.id)}"><b>${esc(f.name)}</b></a><div class="small">${esc(s?.label || f.sport)}</div></div>
         ${native ? `<button type="button" class="bell ${on ? 'on' : ''}" data-bell="${esc(f.id)}" data-sport="${esc(f.sport)}" data-name="${esc(f.name)}" aria-pressed="${on}" aria-label="${on ? 'Stop' : 'Get'} score alerts for ${esc(f.name)}"><span>${on ? 'Alerts on' : 'Alerts off'}</span></button>` : ''}
         <button type="button" class="ghost xbtn" data-unfav="${esc(f.id)}" data-sport="${esc(f.sport)}" aria-label="Remove ${esc(f.name)} from favorites">Remove</button>
         ${native && on ? `<label class="fav-mode small">Alert me for
@@ -697,9 +698,50 @@
   }
 
   const FLEX = { FLEX: ['RB', 'WR', 'TE'], SUPER_FLEX: ['QB', 'RB', 'WR', 'TE'], REC_FLEX: ['WR', 'TE'], WRRB_FLEX: ['WR', 'RB'], IDP_FLEX: ['DL', 'LB', 'DB'], G: ['PG', 'SG'], F: ['SF', 'PF'], UTIL: ['PG', 'SG', 'SF', 'PF', 'C'] };
+  /* Waiver helper: this week's projections for my starters against the best free agents and my bench. */
+  async function waiverHelper(d, pos) {
+    const { league, my } = d;
+    if (!my || league.status === 'complete' || !(my.roster.starters || []).length) return '';
+    const week = curWeek(league);
+    const q = [...pos].filter((p) => !/FLEX/.test(p)).map((p) => 'position[]=' + encodeURIComponent(p)).join('&');
+    const rows = await api(`https://api.sleeper.app/projections/${S.sport}/${encodeURIComponent(league.season)}/${week}?season_type=regular&${q}`, 600_000).catch(() => []);
+    if (!rows.length) return '';
+    // Basketball weeks have several games per player: add them up.
+    const sum = {};
+    for (const x of rows) { const t = (sum[x.player_id] ||= {}); for (const [k, v] of Object.entries(x.stats || {})) if (typeof v === 'number') t[k] = (t[k] || 0) + v; }
+    const score = scorer(league);
+    const proj = Object.fromEntries(Object.entries(sum).map(([id, st]) => [id, score(st)]));
+    const slots = (league.roster_positions || []).filter((p) => p !== 'BN');
+    const starters = my.roster.starters || [];
+    const reserve = new Set([...(my.roster.reserve || []), ...(my.roster.taxi || [])]);
+    const owned = new Set(d.rosters.flatMap((r) => r.players || []));
+    const fits = (id, slot) => (FLEX[slot] || [slot]).some((p) => pl(id).fp.includes(p) || pl(id).p === p);
+    const val = (id) => (!id || id === '0' || badInj(pl(id).i) ? 0 : proj[id] || 0);
+    const why = (id) => (!id || id === '0' ? 'Empty slot' : badInj(pl(id).i) ? pl(id).i : !(id in proj) ? 'No game this week' : `Projected ${fmt(proj[id])}`);
+    const min = S.sport === 'nba' ? 15 : 2; // points a change has to gain to be worth showing
+    const free = Object.keys(proj).filter((id) => !owned.has(id) && PLAYERS[id]?.on && PLAYERS[id].t && !badInj(PLAYERS[id].i)).sort((a, b) => proj[b] - proj[a]);
+    const bench = (my.roster.players || []).filter((id) => !starters.includes(id) && !reserve.has(id) && !badInj(pl(id).i));
+    const usedFa = new Set(), usedBench = new Set(), adds = [], swaps = [];
+    slots.map((slot, i) => ({ slot, id: starters[i] })).sort((a, b) => val(a.id) - val(b.id)).forEach(({ slot, id }) => {
+      const b = bench.filter((x) => !usedBench.has(x) && fits(x, slot)).sort((x, y) => val(y) - val(x))[0];
+      if (b && val(b) - val(id) >= min / 2) { usedBench.add(b); swaps.push({ slot, out: id, in: b, gain: val(b) - val(id) }); return; }
+      const f = free.find((x) => !usedFa.has(x) && fits(x, slot));
+      if (f && proj[f] - val(id) >= min) { usedFa.add(f); adds.push({ slot, out: id, in: f, gain: proj[f] - val(id) }); }
+    });
+    if (!adds.length && !swaps.length) return `<div class="note">Waiver helper, week ${week}: your starters look set. No free agent projects at least ${min} points better than one of them.</div>`;
+    const slotName = (x) => esc(x.replace('SUPER_FLEX', 'SF').replace('IDP_FLEX', 'IDP'));
+    const line = (x, verb) => `<div class="wv">${playerHtml(x.in)}<div class="wv-d"><b class="wv-g">+${fmt(x.gain)}</b>
+      <span class="small">${verb} ${x.out && x.out !== '0' ? `${esc(pl(x.out).n)} (${esc(why(x.out))})` : 'an empty slot'} at ${slotName(x.slot)} · projects ${fmt(val(x.in))}</span></div></div>`;
+    return `<section class="card wv-card"><h3>Waiver helper · week ${week}</h3>
+      ${swaps.length ? `<p class="small"><b>Lineup fixes</b> from your bench</p>${swaps.sort((a, b) => b.gain - a.gain).map((x) => line(x, 'Start over')).join('')}` : ''}
+      ${adds.length ? `<p class="small"><b>Pickups</b> from free agents</p>${adds.sort((a, b) => b.gain - a.gain).slice(0, 5).map((x) => line(x, 'Add for')).join('')}` : ''}
+      <p class="small">Uses Sleeper's projections for week ${week} with this league's scoring. Injured, out or bye-week starters count as 0.</p></section>`;
+  }
+
   async function availableTab(d) {
     const pos = new Set();
     for (const s of d.league.roster_positions || []) (FLEX[s] || [s]).forEach((p) => s !== 'BN' && pos.add(p));
+    const helper = await waiverHelper(d, pos).catch(() => '');
     const owned = new Set(d.rosters.flatMap((r) => r.players || []));
     const trending = await api(`/players/${S.sport}/trending/add?lookback_hours=24&limit=200`, 600_000).catch(() => []);
     const hot = Object.fromEntries(trending.map((t) => [t.player_id, t.count]));
@@ -708,7 +750,7 @@
       .filter(([id, p]) => p.on && p.t && !owned.has(id) && p.fp.some((x) => pos.has(x)) && (f === 'ALL' || p.fp.includes(f)))
       .sort((a, b) => a[1].r - b[1].r)
       .slice(0, 50);
-    return `<div class="filters">${['ALL', ...pos].map((p) => `<button type="button" data-pos="${esc(p)}" aria-pressed="${p === f}">${p === 'ALL' ? 'All' : esc(p)}</button>`).join('')}</div>
+    return `${helper}<div class="filters">${['ALL', ...pos].map((p) => `<button type="button" data-pos="${esc(p)}" aria-pressed="${p === f}">${p === 'ALL' ? 'All' : esc(p)}</button>`).join('')}</div>
       <div class="scroll"><table><thead><tr><th>Player</th><th class="n">Sleeper rank</th><th class="n">Adds, last 24h</th></tr></thead><tbody>
       ${list.map(([id, p]) => `<tr><td>${playerHtml(id)}</td><td class="n">${p.r < 9_000_000 ? p.r : '—'}</td><td class="n">${hot[id] ? hot[id].toLocaleString() : ''}</td></tr>`).join('') || '<tr><td colspan="3">Nobody left at this position.</td></tr>'}
       </tbody></table></div><p class="small">Unrostered players at your league's positions, sorted by Sleeper's search rank (a rough popularity order, not a projection).</p>`;
@@ -1065,15 +1107,15 @@
   }, 60_000);
 
   // The Android app fires this after a permission prompt or a trip to Settings, so alert banners stay current.
-  window.addEventListener('gd-native', () => { if (/^#\/(scores|game|settings)/.test(location.hash)) route(); });
+  window.addEventListener('gd-native', () => { if (/^#\/(scores|game|team|settings)/.test(location.hash)) route(); });
 
   // Live games: refresh every 10 seconds while one on screen is live.
   setInterval(() => {
     if (document.hidden || sheet.open || !Scores.state.live) return;
-    if (/^#\/(scores|game)/.test(location.hash)) route();
+    if (/^#\/(scores|game|team)/.test(location.hash)) route();
   }, 10_000);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && Scores.state.live && /^#\/(scores|game)/.test(location.hash)) route();
+    if (!document.hidden && Scores.state.live && /^#\/(scores|game|team)/.test(location.hash)) route();
   });
 
   /* ---------- boot ---------- */
