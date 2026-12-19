@@ -1226,12 +1226,16 @@
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && Scores.state.live && /^#\/(scores|game|team)/.test(location.hash)) route();
   });
-  // Open bets: refresh every 15 seconds while one of their games is live (not while a bet form is open).
+  // Bets: while one of their games is live, the Live tab refreshes every 5 seconds and the others every 15
+  // (not while a bet form is open).
+  let betTick = 0;
   setInterval(() => {
-    if (document.hidden || !Bets.state.live || !/^#\/bets(\/(open|settled|stats))?$/.test(location.hash)) return;
+    betTick++;
+    if (document.hidden || !Bets.state.live || !/^#\/bets(\/(live|open|settled|stats))?$/.test(location.hash)) return;
+    if (Bets.state.tab !== 'live' && betTick % 3) return;
     if (document.querySelector('#view details[open]')) return; // don't close a menu the user opened
     route();
-  }, 15_000);
+  }, 5_000);
 
   /* ---------- boot ---------- */
   // Bare #/scores goes to the last sport you looked at.

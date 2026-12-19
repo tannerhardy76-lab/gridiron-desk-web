@@ -186,12 +186,13 @@ window.Bets = (() => {
     let margin = null;
     if (l.market === 'ml') margin = l.pick === 'draw' ? (g.a === g.h ? 1 : -1) : mine - theirs;
     else if (l.market === 'spread') { margin = mine + (+l.line || 0) - theirs; out.text = margin > 0 ? `covering by ${margin}` : margin < 0 ? `needs ${-margin} more` : 'right on the number'; }
-    else if (l.market === 'total') { const t = g.a + g.h; margin = l.ou === 'under' ? +l.line - t : t - +l.line; out.text = `${t} total${l.ou === 'under' ? (margin > 0 ? `, ${margin} under` : '') : margin < 0 ? `, needs ${-margin} more` : ''}`; }
+    else if (l.market === 'total') { const t = g.a + g.h; out.value = t; out.line = +l.line; margin = l.ou === 'under' ? +l.line - t : t - +l.line; out.text = `${t} total${l.ou === 'under' ? (margin > 0 ? `, ${margin} under` : '') : margin < 0 ? `, needs ${-margin} more` : ''}`; }
     else if (l.market === 'prop') {
       const v = statValue(d, l.player, l.stat);
       if (v == null) { out.text = g.state === 'post' ? 'player not in the box score' : 'no stats yet'; if (g.state === 'post') out.unknown = true; return out; }
       const line = YES_NO.has(l.stat) ? 0.5 : +l.line;
       margin = (l.ou === 'under' && !YES_NO.has(l.stat)) ? line - v : v - line;
+      out.value = v; out.line = line;
       out.text = YES_NO.has(l.stat) ? (v >= 1 ? 'scored' : 'not yet') : `${v} so far${l.ou !== 'under' && margin < 0 ? ` · needs ${Math.ceil(-margin * 10) / 10} more` : ''}`;
     }
     if (margin != null) out.standing = margin > 0 ? 'win' : margin < 0 ? 'lose' : 'push';
@@ -247,20 +248,77 @@ window.Bets = (() => {
     if (sub === 'new' || sub === 'scan') return formView(sub === 'scan' ? 'scan' : a, b);
     if (sub === 'edit' && a) return formView(null, null, a);
     if (sub === 'batch') return batchView();
-    const tab = ['open', 'settled', 'stats'].includes(sub) ? sub : 'open';
     const { list, info } = await refresh();
     state.live = Object.values(info).some((e) => e.state === 'in');
+    const games = liveGames(list, info);
+    const tab = ['live', 'open', 'settled', 'stats'].includes(sub) ? sub : games.length ? 'live' : 'open';
+    state.tab = tab;
     const open = list.filter((x) => x.status === 'open').sort((x, y) => firstDate(x) - firstDate(y));
     const done = list.filter((x) => x.status !== 'open').sort((x, y) => (y.settled || y.created) - (x.settled || x.created));
     const st = stats(done);
     const head = `<div class="band"><div><h1>Bets</h1><p class="sub">Bets you placed, tracked live. ${open.length} open · ${st.n ? `${signed(st.profit)} all time` : 'nothing settled yet'}</p></div>
         <div class="tools"><a class="btn" href="#/bets/new">+ Add a bet</a></div></div>
-      <nav class="tabs">${[['open', `Open (${open.length})`], ['settled', 'Settled'], ['stats', 'Stats']].map(([k, v]) => `<a href="#/bets/${k}" data-replace class="${k === tab ? 'on' : ''}">${v}</a>`).join('')}</nav>`;
+      <nav class="tabs">${[['live', `Live${games.some((x) => x.g.state === 'in') ? ' ●' : ''}`], ['open', `Open (${open.length})`], ['settled', 'Settled'], ['stats', 'Stats']].map(([k, v]) => `<a href="#/bets/${k}" data-replace class="${k === tab ? 'on' : ''}">${v}</a>`).join('')}</nav>`;
     let body;
-    if (tab === 'stats') body = statsView(done);
+    if (tab === 'live') body = liveView(games, list, info);
+    else if (tab === 'stats') body = statsView(done);
     else if (tab === 'settled') body = done.length ? done.map((x) => betCard(x, info)).join('') : '<div class="empty">No settled bets yet.</div>';
     else body = open.length ? open.map((x) => betCard(x, info)).join('') : `<div class="empty">No open bets. Tap <b>Add a bet</b>, or <b>Track a bet</b> on any game page.${native ? ' You can also share a screenshot of a bet slip to Gridiron Desk.' : ''}</div>`;
-    return `${head}${body}<p class="small">${state.live ? 'Live bets update every 15 seconds. ' : ''}Tracks bets only: Gridiron Desk doesn't place bets. Scores from ESPN.</p>`;
+    return `${head}${body}<p class="small">${state.live ? `Live bets update every ${tab === 'live' ? 5 : 15} seconds. ` : ''}Tracks bets only: Gridiron Desk doesn't place bets. Scores from ESPN.</p>`;
+  }
+  // A progress bar for an over/under (player props and game totals): how far along the stat is, with a mark at the line.
+  function bar(l, e) {
+    if (!e || e.value == null || e.line == null || !(e.line > 0) || YES_NO.has(l.stat) || e.state === 'pre') return '';
+    const v = e.value, line = e.line, under = l.ou === 'under';
+    const max = Math.max(line * 1.25, v * 1.05);
+    const cls = under ? (v > line ? 'lose' : 'win') : v > line ? 'win' : '';
+    const fmt = (n) => (Math.round(n * 10) / 10).toString();
+    return `<div class="bt-barrow"><div class="bt-bar ${cls}" role="img" aria-label="${esc(fmt(v))} of ${esc(fmt(line))}"><i style="width:${Math.min(100, (v / max) * 100).toFixed(1)}%"></i><b style="left:${((line / max) * 100).toFixed(1)}%"></b></div><span>${esc(fmt(v))} / ${esc(fmt(line))}</span></div>`;
+  }
+
+  // Games on the Live tab: every game with an unsettled leg that's live now or starts today, live games first.
+  function liveGames(list, info) {
+    const by = new Map();
+    const today = new Date().toDateString();
+    for (const b of list) {
+      if (b.status !== 'open') continue;
+      for (const l of b.legs) {
+        const e = info[b.id + ':' + l.id];
+        if (!l.gameId || l.result || !e?.g) continue;
+        if (!(e.g.state === 'in' || (e.g.state === 'pre' && new Date(e.g.date).toDateString() === today) || (e.g.state === 'post' && !e.result))) continue;
+        const k = l.sport + ':' + l.gameId;
+        if (!by.has(k)) by.set(k, { sport: l.sport, id: l.gameId, g: e.g, legs: [] });
+        by.get(k).legs.push({ b, l, e });
+      }
+    }
+    const rank = { in: 0, post: 1, pre: 2 };
+    return [...by.values()].sort((x, y) => rank[x.g.state] - rank[y.g.state] || new Date(x.g.date) - new Date(y.g.date));
+  }
+  function liveView(games, list, info) {
+    if (!games.length) return '<div class="empty">None of your open bets are in a game today. Bets show up here once their game is on today\'s schedule.</div>';
+    // Totals across the bets on this page.
+    const bets = [...new Set(games.flatMap((x) => x.legs.map((y) => y.b)))];
+    const winning = bets.filter((b) => b.legs.every((l) => l.result === 'won' || l.result === 'push' || info[b.id + ':' + l.id]?.standing === 'win' || (!l.result && info[b.id + ':' + l.id]?.state === 'pre'))).length;
+    const atStake = bets.reduce((s, b) => s + (+b.stake || 0), 0);
+    const toWinAll = bets.reduce((s, b) => s + toWin(b.stake, b.odds), 0);
+    const sum = `<div class="card bt-sum"><div><b>${bets.length}</b><span class="small">bet${bets.length === 1 ? '' : 's'} today</span></div><div><b class="bt-up">${winning}</b><span class="small">on track</span></div><div><b>${money(atStake)}</b><span class="small">staked</span></div><div><b>${money(toWinAll)}</b><span class="small">to win if all hit</span></div></div>`;
+    const cards = games.map(({ sport, id, g, legs }) => {
+      const live = g.state === 'in';
+      const head = `<a class="bt-lg-head" href="#/game/${esc(sport)}/${esc(id)}">
+          <span class="bt-lg-team">${g.away.logo ? `<img src="${esc(g.away.logo)}" alt="" width="22" height="22" loading="lazy">` : ''}${esc(g.away.abbr || g.away.name)}${g.state !== 'pre' ? ` <b>${g.a}</b>` : ''}</span>
+          <span class="bt-lg-mid ${live ? 'live' : ''}">${esc(g.state === 'pre' ? when(g.date) : g.detail)}</span>
+          <span class="bt-lg-team r">${g.state !== 'pre' ? `<b>${g.h}</b> ` : ''}${esc(g.home.abbr || g.home.name)}${g.home.logo ? `<img src="${esc(g.home.logo)}" alt="" width="22" height="22" loading="lazy">` : ''}</span></a>`;
+      const rows = legs.map(({ b, l, e }) => {
+        const notYet = e.standing === 'lose' && e.state === 'in' && l.market === 'prop' && (YES_NO.has(l.stat) || l.ou !== 'under');
+        const badge = e.state === 'pre' ? '' : `<span class="bt-badge ${e.standing === 'win' ? 'win' : e.standing === 'lose' && !notYet ? 'lose' : ''}">${e.standing === 'win' ? (e.state === 'post' ? 'Hit' : 'Winning') : notYet ? 'Not yet' : e.standing === 'lose' ? 'Losing' : 'Live'}</span>`;
+        const hit = b.legs.filter((x) => x.result === 'won' || info[b.id + ':' + x.id]?.result === 'won').length;
+        const ctx = b.legs.length > 1 ? `${b.legs.length}-leg parlay ${fmtOdds(b.odds)} · ${hit}/${b.legs.length} hit` : `Single ${fmtOdds(b.odds)}`;
+        return `<div class="bt-leg"><div class="bt-l1"><b>${esc(legText(l))}</b> ${badge}</div>
+          <span class="small">${esc(ctx)} · ${money(b.stake)} to win ${money(toWin(b.stake, b.odds))}${e.text ? ` · ${esc(e.text)}` : ''}</span>${bar(l, e)}</div>`;
+      }).join('');
+      return `<div class="card bt bt-lg ${live ? 'is-live' : ''}">${head}${rows}</div>`;
+    }).join('');
+    return sum + cards;
   }
   const firstDate = (b) => Math.min(...b.legs.map((l) => +new Date(l.date || b.created) || b.created));
 
@@ -275,7 +333,7 @@ window.Bets = (() => {
       const manual = !res && b.status === 'open' && (l.market === 'other' || e?.unknown || (l.market === 'prop' && e?.state === 'post'))
         ? `<span class="bt-manual">Mark: <button type="button" class="ghost" data-bt-leg="${esc(b.id)}:${esc(l.id)}:won">Won</button><button type="button" class="ghost" data-bt-leg="${esc(b.id)}:${esc(l.id)}:lost">Lost</button><button type="button" class="ghost" data-bt-leg="${esc(b.id)}:${esc(l.id)}:push">Push</button></span>` : '';
       return `<div class="bt-leg"><div class="bt-l1"><b>${esc(legText(l))}</b>${l.odds && b.legs.length > 1 ? ` <span class="small">${fmtOdds(l.odds)}</span>` : ''} ${badge}</div>
-        ${game}${e?.text && !res ? ` <span class="small bt-txt">· ${esc(e.text)}</span>` : ''}${manual}</div>`;
+        ${game}${e?.text && !res ? ` <span class="small bt-txt">· ${esc(e.text)}</span>` : ''}${res ? '' : bar(l, e)}${manual}</div>`;
     }).join('');
     const p = profit(b);
     const tail = b.status === 'open'
