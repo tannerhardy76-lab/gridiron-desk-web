@@ -135,7 +135,7 @@ window.Scores = (() => {
     return {
       id: tm.id, abbr: tm.abbreviation || '', name: tm.shortDisplayName || tm.name || tm.displayName || tm.abbreviation || 'TBD',
       full: tm.displayName || tm.shortDisplayName || 'TBD',
-      logo: tm.logo || tm.logos?.[0]?.href || '', rec: rec[0]?.summary || '', score: x.score ?? '',
+      logo: tm.logo || tm.logos?.[0]?.href || '', rec: rec[0]?.summary || '', score: typeof x.score === 'object' && x.score ? x.score.displayValue ?? '' : x.score ?? '',
       win: !!x.winner, rank: rank && rank <= 25 ? rank : null, lines: (x.linescores || []).map((l) => l.displayValue ?? l.value ?? ''),
       hits: x.hits, errors: x.errors, color: tm.color,
     };
@@ -169,8 +169,59 @@ window.Scores = (() => {
     };
   }
 
+  /* ---------- Favorites: every favorite team's game, across sports ---------- */
+  async function favList() {
+    remember('sport', 'fav');
+    const favs = favorites().filter((f) => sport(f.sport));
+    if (!favs.length) {
+      state.live = false;
+      return `${tabs(null)}<div class="band"><div><h1>Favorites</h1><p class="sub">Your teams' games from every sport, in one place.</p></div></div>
+        <div class="card connect"><h3>No favorite teams yet</h3><p>Pick your teams in Settings and their games show up here: live scores first, then what's next.</p>
+        <a class="btn" href="#/settings">Open Settings</a></div>`;
+    }
+    const sports = [...new Set(favs.map((f) => f.sport))].map(sport);
+    // Today's scoreboards for live scores, and each team's schedule for its next and last game.
+    const boards = Object.fromEntries(await Promise.all(sports.map(async (sp) =>
+      [sp.key, ((await get(`${BASE}${sp.path}/scoreboard`).catch(() => ({}))).events || []).map((e) => parseEvent(e, sp.kind))])));
+    const seen = new Set(), now = [], next = [], last = [];
+    const add = (bucket, sp, g, team) => { const k = sp.key + g.id; if (seen.has(k)) return; seen.add(k); bucket.push({ sp, g, team }); };
+    await Promise.all(favs.map(async (f) => {
+      const sp = sport(f.sport);
+      const today = boards[sp.key].find((g) => g.away.id === f.id || g.home.id === f.id);
+      if (today) return add(now, sp, today, f);
+      const sched = await get(`${BASE}${sp.path}/teams/${encodeURIComponent(f.id)}/schedule`, 600_000).catch(() => null);
+      const games = (sched?.events || []).map((e) => parseEvent(e, sp.kind));
+      const upcoming = games.filter((g) => g.state === 'pre' && g.date && new Date(g.date) > Date.now() - 6 * 3600e3)
+        .sort((a, b) => new Date(a.date) - new Date(b.date))[0];
+      const prev = games.filter((g) => g.state === 'post').sort((a, b) => new Date(b.date) - new Date(a.date))[0];
+      if (upcoming) add(next, sp, upcoming, f);
+      if (prev) add(last, sp, prev, f);
+    }));
+    const order = { in: 0, pre: 1, post: 2 };
+    const byDate = (a, b) => new Date(a.g.date) - new Date(b.g.date);
+    now.sort((a, b) => order[a.g.state] - order[b.g.state] || byDate(a, b));
+    next.sort(byDate);
+    last.sort((a, b) => -byDate(a, b));
+    state.live = now.some((x) => x.g.state === 'in');
+    const groups = [
+      ['Live', now.filter((x) => x.g.state === 'in')],
+      ['Coming up', [...now.filter((x) => x.g.state === 'pre'), ...next].sort(byDate)],
+      ['Final', [...now.filter((x) => x.g.state === 'post'), ...last].sort((a, b) => -byDate(a, b))],
+    ].filter(([, xs]) => xs.length);
+    const body = groups.length
+      ? groups.map(([title, xs]) => `<h2 class="sg-h">${title} <span class="small">${xs.length}</span></h2><div class="sg-grid">${xs.map((x) => card(x.sp, x.g, true)).join('')}</div>`).join('')
+      : '<div class="empty">No games found for your teams right now.</div>';
+    return `${tabs(null)}
+      <div class="band"><div><h1>Favorites</h1><p class="sub">${favs.length} team${favs.length === 1 ? '' : 's'}${state.live ? ' · live scores refresh every 10 seconds' : ''}</p></div>
+        <div class="tools"><a class="btn ghost" href="#/settings">Edit teams</a></div></div>
+      ${alertBanner()}
+      ${body}
+      <p class="small">Swipe left or right to change sports. Scores from ESPN.</p>`;
+  }
+
   /* ---------- the scoreboard ---------- */
   async function list(key, when) {
+    if (key === 'fav' || (!key && remember('sport') === 'fav')) return favList();
     const sp = sport(key) || sport(remember('sport')) || SPORTS[0];
     remember('sport', sp.key);
     const football = sp.kind === 'football';
@@ -215,15 +266,15 @@ window.Scores = (() => {
   }
 
   const tabs = (sp) =>
-    `<nav class="sport-tabs" aria-label="Sports">${SPORTS.map((s) => `<a href="#/scores/${s.key}" data-replace class="${s === sp ? 'on' : ''}" ${s === sp ? 'aria-current="page"' : ''}>${esc(s.label)}</a>`).join('')}</nav>`;
+    `<nav class="sport-tabs" aria-label="Sports"><a href="#/scores/fav" data-replace class="${sp ? '' : 'on'}" ${sp ? '' : 'aria-current="page"'}>★ Favorites</a>${SPORTS.map((s) => `<a href="#/scores/${s.key}" data-replace class="${s === sp ? 'on' : ''}" ${s === sp ? 'aria-current="page"' : ''}>${esc(s.label)}</a>`).join('')}</nav>`;
 
-  function card(sp, g) {
+  function card(sp, g, showSport = false) {
     const done = g.state === 'post';
     const row = (t, o) => `<div class="sg-t ${done && (o.win && !t.win) ? 'lose' : ''}">
       ${logo(t.logo)}<span class="sg-n">${t.rank ? `<span class="rk">${t.rank}</span>` : ''}${esc(t.name)}${isFav(sp.key, t.id) ? ` <span class="fbell" title="${native && isFollowed(sp, t.id) ? 'Favorite, score alerts on' : 'Favorite'}">${native && isFollowed(sp, t.id) ? BELL : '★'}</span>` : ''}${g.poss && g.poss === t.id ? ' <span class="poss" title="Has the ball">●</span>' : ''}</span>
       <span class="small sg-r">${esc(t.rec)}</span><b class="sg-s">${g.state === 'pre' ? '' : esc(t.score)}</b></div>`;
     return `<a class="sg ${g.state === 'in' ? 'live' : ''}" href="#/game/${sp.key}/${esc(g.id)}">
-      <div class="sg-top"><span class="sg-st">${g.state === 'in' ? '<i class="dot"></i>' : ''}${esc(g.status)}</span><span class="small">${esc(g.tv)}</span></div>
+      <div class="sg-top"><span class="sg-st">${g.state === 'in' ? '<i class="dot"></i>' : ''}${esc(g.status)}</span><span class="small">${showSport ? esc(sp.label) + (g.tv ? ' · ' + esc(g.tv) : '') : esc(g.tv)}</span></div>
       ${row(g.away, g.home)}${row(g.home, g.away)}
       ${g.sit ? `<div class="sg-sit">${esc(g.sit)}</div>` : g.note ? `<div class="sg-sit small">${esc(g.note)}</div>` : ''}</a>`;
   }
@@ -484,12 +535,13 @@ window.Scores = (() => {
     const quick = Date.now() - touch.t < 600;
     touch = null;
     if (!quick || Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 2) return;
-    const cur = sport(location.hash.split('/')[2]) || SPORTS[0];
-    const i = SPORTS.indexOf(cur), n = SPORTS[(i + (dx < 0 ? 1 : -1) + SPORTS.length) % SPORTS.length];
-    location.replace(`#/scores/${n.key}`);
+    const keys = ['fav', ...SPORTS.map((s) => s.key)];
+    const k = location.hash.split('/')[2];
+    const i = Math.max(0, keys.indexOf(keys.includes(k) ? k : SPORTS[0].key));
+    location.replace(`#/scores/${keys[(i + (dx < 0 ? 1 : -1) + keys.length) % keys.length]}`);
   }, { passive: true });
 
-  const lastSport = () => (sport(remember('sport')) || SPORTS[0]).key;
+  const lastSport = () => (remember('sport') === 'fav' ? 'fav' : (sport(remember('sport')) || SPORTS[0]).key);
   const clear = () => cache.clear();
 
   const isFollowedKey = (sportKey, id) => { const sp = sport(sportKey); return !!(native && sp && isFollowed(sp, id)); };
