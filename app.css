@@ -403,3 +403,24 @@ a.tlink:hover { text-decoration: underline; }
 .wv { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
 .wv-d { display: grid; justify-items: end; text-align: right; }
 .wv-g { color: var(--win); font-size: 18px; }
+
+/* ESPN leagues */
+.espn-badge { display: inline-grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 10px; background: #d00; color: #fff; font: 800 11px/1 Inter, sans-serif; letter-spacing: .5px; }
+.espn-badge.big { width: 56px; height: 56px; font-size: 13px; }
+.espn-row .espn-badge { width: 34px; height: 34px; font-size: 9px; }
+details.mu { padding: 0; }
+details.mu > summary { list-style: none; cursor: pointer; padding: 14px 16px; }
+details.mu > summary::-webkit-details-marker { display: none; }
+details.mu .side .small { display: block; }
+.mu-lineups { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 12px 12px; }
+.mu-lineups .slot { display: flex; align-items: center; gap: 6px; padding: 6px 0; border-top: 1px solid var(--line); }
+.mu-lineups .slot .pl { flex: 1; min-width: 0; }
+.mu-lineups .slot .pname { overflow-wrap: anywhere; }
+.slot-k { width: 3.2em; flex: none; }
+.bench-h { margin-top: 10px; font-weight: 700; }
+@media (max-width: 620px) { .mu-lineups { grid-template-columns: 1fr; } }
+.espn-private { margin-top: 10px; display: grid; gap: 6px; }
+.espn-private[open] { display: grid; }
+.espn-private input { width: 100%; }
+#espn-form input { flex: 1; min-width: 0; }
+details.mu { display: block; margin-bottom: 12px; }

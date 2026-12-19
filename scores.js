@@ -97,7 +97,7 @@ window.Scores = (() => {
     })(d);
     if (!byId.size) throw new Error('no teams');
     return [...byId.values()]
-      .map((t) => ({ id: t.id, name: t.shortDisplayName || t.name || t.displayName, full: t.displayName || t.shortDisplayName, logo: t.logos?.[0]?.href || '' }))
+      .map((t) => ({ id: t.id, name: t.shortDisplayName || t.name || t.displayName, full: t.displayName || t.shortDisplayName, abbreviation: t.abbreviation || '', logo: t.logos?.[0]?.href || '' }))
       .sort((a, b) => a.full.localeCompare(b.full));
   }
   // Teams with alerts on from older versions become favorites too.

@@ -121,8 +121,10 @@
 
   /* ---------- app state ---------- */
   // Fantasy sport: Sleeper football ('nfl') or basketball ('nba'). S.nfl holds that sport's Sleeper state.
-  const SPORT_NAME = { nfl: 'football', nba: 'basketball' };
-  const S = { sport: store.get('fsport') === 'nba' ? 'nba' : 'nfl', user: null, nfl: null, season: null, leagues: [], week: {}, showFailed: false, posFilter: 'ALL', injOnly: false };
+  // Baseball has no Sleeper leagues: it's there for ESPN baseball leagues only.
+  const SPORT_NAME = { nfl: 'football', nba: 'basketball', mlb: 'baseball' };
+  const sportsShown = () => Object.keys(SPORT_NAME).filter((k) => k !== 'mlb' || ESPN.has('mlb') || S.sport === 'mlb');
+  const S = { sport: ['nba', 'mlb'].includes(store.get('fsport')) ? store.get('fsport') : 'nfl', user: null, nfl: null, season: null, leagues: [], week: {}, showFailed: false, posFilter: 'ALL', injOnly: false };
   const isMine = (r) => !!S.user && (r.owner_id === S.user.user_id || (r.co_owners || []).includes(S.user.user_id));
   const rec = (r) => {
     const s = r.settings || {};
@@ -257,7 +259,7 @@
       if (!fantasyReady && store.get('user')) view.innerHTML = '';
       await ensureFantasy();
       if (my !== token) return;
-      if (!S.user) {
+      if (!S.user && !ESPN.has(S.sport) && parts[0] !== 'espn' && S.sport !== 'mlb') {
         view.innerHTML = connectView();
         view.dataset.route = location.hash;
         return;
@@ -271,6 +273,10 @@
       else if (parts[0] === 'scores') html = await Scores.list(parts[1], parts[2]);
       else if (parts[0] === 'game') html = await Scores.game(parts[1], parts[2], parts[3]);
       else if (parts[0] === 'team') html = await Scores.team(parts[1], parts[2], parts[3]);
+      else if (parts[0] === 'espn' && parts[1]) html = await ESPN.leagueView(parts[1], parts[2] || 'matchups', parts[3]);
+      else if (area === 'fantasy' && (!S.user || S.sport === 'mlb') && !['players', 'compare'].includes(parts[0])) html = await espnHome();
+      else if (area === 'fantasy' && S.sport === 'mlb') html = `<div class="empty">Players and Compare use Sleeper, which has no baseball. Switch to Football or Basketball for them.</div>`;
+      else if (area === 'fantasy' && !S.user) html = connectView();
       else if (parts[0] === 'league' && parts[1]) html = await leagueView(parts[1], parts[2] || 'matchups', parts[3]);
       else if (parts[0] === 'players') html = await playersView();
       else if (parts[0] === 'compare') html = await compareView(parts[1], parts[2]);
@@ -278,7 +284,7 @@
       // Fantasy's own sections sit under the Fantasy tab instead of in the main header.
       if (area === 'fantasy') {
         const sub = parts[0] === 'players' || parts[0] === 'compare' ? parts[0] : 'leagues';
-        const sw = parts[0] === 'league' ? '' : `<div class="seg fsport" role="group" aria-label="Sport">${Object.entries(SPORT_NAME).map(([k, v]) =>
+        const sw = parts[0] === 'league' || parts[0] === 'espn' ? '' : `<div class="seg fsport" role="group" aria-label="Sport">${sportsShown().map((k) => [k, SPORT_NAME[k]]).map(([k, v]) =>
           `<button type="button" data-fsport="${k}" class="${S.sport === k ? 'on' : ''}" aria-pressed="${S.sport === k}">${v[0].toUpperCase() + v.slice(1)}</button>`).join('')}</div>`;
         html = `<div class="fbar"><nav class="tabs ftabs" aria-label="Fantasy"><a href="#/fantasy" class="${sub === 'leagues' ? 'on' : ''}">Leagues</a><a href="#/players" class="${sub === 'players' ? 'on' : ''}">Players</a><a href="#/compare" class="${sub === 'compare' ? 'on' : ''}">Compare</a></nav>${sw}</div>${html}`;
       }
@@ -314,7 +320,7 @@
     return (fantasyReady ||= (async () => {
       fantasyErr = '';
       const saved = store.get('user');
-      if (!saved) return;
+      if (!saved || S.sport === 'mlb') return; // no Sleeper baseball
       try {
         await nflState();
         await loadPlayers();
@@ -411,6 +417,7 @@
 
     return `<div class="band"><div><h1>Settings</h1></div></div>
       <section class="set"><h2>Sleeper account</h2>${acct}</section>
+      ${ESPN.settingsSection()}
 
       <section class="set"><h2>Favorite teams</h2>
         <p class="small">Games with your teams are pinned to the top of each scoreboard.${native ? ' Turn on alerts to get a notification when a game starts, every time either team scores, and at the final, then pick which of those you want for each team.' : ' Score alerts work in the Android app.'}</p>
@@ -465,7 +472,19 @@
   }
 
   /* This week, every league. */
+  // ESPN leagues only (no Sleeper account, or baseball).
+  async function espnHome() {
+    const cards = await ESPN.cards(S.sport);
+    if (!cards) return `<div class="band"><div><h1>No ${esc(SPORT_NAME[S.sport])} leagues</h1><p class="sub">Add an ESPN league in Settings${S.sport === 'mlb' ? '' : ', or your Sleeper username'}.</p></div></div>
+      <div class="card connect"><a class="btn" href="#/settings">Open Settings</a></div>`;
+    return `<div class="band"><div><h1>Your ESPN ${esc(SPORT_NAME[S.sport])} leagues</h1><p class="sub">Live matchups, standings and rosters.</p></div>
+      <div class="tools"><button class="ghost" type="button" data-act="refresh">Refresh</button></div></div><div class="grid">${cards}</div>`;
+  }
+
   async function homeView() {
+    const espnCards = await ESPN.cards(S.sport);
+    const espnBlock = espnCards ? `<h2 style="margin:28px 0 12px">ESPN leagues</h2><div class="grid">${espnCards}</div>` : '';
+    if (!S.leagues.length && espnCards) return espnHome();
     if (!S.leagues.length) {
       return `<div class="band"><div><h1>No leagues in ${esc(S.season)}</h1><p class="sub">${esc(S.user.display_name)} isn't in any Sleeper ${S.sport === 'nba' ? 'NBA' : 'NFL'} leagues for this season. Try another season from the menu above.</p></div></div>`;
     }
@@ -502,7 +521,7 @@
         <div class="stat"><b>${cards.filter((c) => c.status?.cls === 'good' || c.status?.cls === 'hot').length}</b><span>Playoff-bound or alive</span></div>
         <div class="stat"><b style="color:${alerts ? 'var(--loss)' : 'inherit'}">${alerts}</b><span>Starters injured, out or empty</span></div>
       </div>
-      <div class="grid">${cards.map(homeCard).join('')}</div>`;
+      <div class="grid">${cards.map(homeCard).join('')}</div>${espnBlock}`;
   }
 
   function homeCard({ l, d, week, mine, opp, status }) {
@@ -1021,6 +1040,7 @@
 
   /* ---------- events ---------- */
   document.addEventListener('submit', async (e) => {
+    if (e.target.id === 'espn-form') { e.preventDefault(); await ESPN.addLeague($('#espn-id').value, route); return; }
     if (e.target.id !== 'acct-form') return;
     e.preventDefault();
     const btn = e.target.querySelector('button[type=submit]');
@@ -1052,6 +1072,7 @@
 
   document.addEventListener('change', async (e) => {
     const t = e.target;
+    if (ESPN.onChange(t)) return;
     if (t.id === 'fav-sport') { settingsState.addSport = t.value; route(); }
     if (t.dataset.cmp != null) {
       const id = Object.keys(PLAYERS).find((k) => PLAYERS[k].on && cmpLabel(k) === t.value);
@@ -1078,6 +1099,7 @@
     const rep = e.target.closest('a[data-replace]');
     if (rep) { e.preventDefault(); location.replace(rep.getAttribute('href')); return; }
     if (Scores.onClick(e)) { route(); return; }
+    if (ESPN.onClick(e, route)) return;
     const b = e.target.closest('button');
     if (!b) return;
     if (settingsClick(b)) return;
@@ -1085,7 +1107,7 @@
     else if (b.id === 'logout') {
       store.del('user'); S.user = null; S.leagues = []; fantasyReady = null; settingsState.editing = false;
       renderHeader(); route();
-    } else if (b.dataset.act === 'refresh' || b.dataset.act === 'retry') { mem.clear(); Scores.clear(); route(); }
+    } else if (b.dataset.act === 'refresh' || b.dataset.act === 'retry') { mem.clear(); Scores.clear(); ESPN.clear(); route(); }
     else if (b.dataset.act === 'failed') { S.showFailed = !S.showFailed; route(); }
     else if (b.dataset.act === 'inj') { S.injOnly = !S.injOnly; route(); }
     else if (b.dataset.pos) { S.posFilter = b.dataset.pos; route(); }
@@ -1101,9 +1123,9 @@
 
   // Live scores: quietly refresh matchup views every minute while the tab is visible.
   setInterval(() => {
-    if (document.hidden || !S.user) return;
+    if (document.hidden || (!S.user && !ESPN.has(S.sport))) return;
     const h = location.hash;
-    if (h === '#/fantasy' || h.includes('/matchups')) route();
+    if (h === '#/fantasy' || h.includes('/matchups')) { ESPN.clear(); route(); }
   }, 60_000);
 
   // The Android app fires this after a permission prompt or a trip to Settings, so alert banners stay current.
