@@ -216,7 +216,7 @@ window.Friends = (() => {
     if (!p) {
       return `${head('See your friends\' bets live and tail them.')}<section class="card"><h2>Pick your name</h2>
         <p class="small">This is the name friends see. You'll get a friend code to send them.</p>
-        <form id="fr-create" class="row"><input id="fr-name" maxlength="24" placeholder="Your name" autocomplete="nickname" required><button type="submit" ${ui.busy ? 'disabled' : ''}>${ui.busy ? 'One moment…' : 'Start'}</button></form>
+        <form id="fr-create" class="row"><input id="fr-name" name="gd-friend-display-name" maxlength="24" placeholder="Your name" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" data-lpignore="true" data-1p-ignore required><button type="submit" ${ui.busy ? 'disabled' : ''}>${ui.busy ? 'One moment…' : 'Start'}</button></form>
         <p class="small">${esc(PRIVACY)}</p>${msgs()}</section>`;
     }
     publish().catch(() => {});

@@ -272,9 +272,15 @@ window.Bets = (() => {
     const open = list.filter((x) => x.status === 'open').sort((x, y) => firstDate(x) - firstDate(y));
     const done = list.filter((x) => x.status !== 'open').sort((x, y) => (y.settled || y.created) - (x.settled || x.created));
     const st = stats(done);
-    const head = `<div class="band"><div><h1>Bets</h1><p class="sub">Bets you placed, tracked live. ${open.length} open · ${st.n ? `${signed(st.profit)} all time` : 'nothing settled yet'}</p></div>
+    const head = `<div class="band"><div><h1>Bets</h1><p class="sub">Bets you placed, tracked live.</p></div>
         <div class="tools"><a class="btn" href="#/bets/new">+ Add a bet</a></div></div>
-      <nav class="tabs">${[['live', `Live${games.some((x) => x.g.state === 'in') ? ' ●' : ''}`], ['open', `Open (${open.length})`], ['settled', 'Settled'], ['stats', 'Stats']].map(([k, v]) => `<a href="#/bets/${k}" data-replace class="${k === tab ? 'on' : ''}">${v}</a>`).join('')}</nav>`;
+      <div class="bt-hero">
+        <div><span>Profit</span><b class="${st.profit > 0 ? 'bt-up' : st.profit < 0 ? 'bt-down' : ''}">${st.n ? signed(st.profit) : '—'}</b></div>
+        <div><span>Record</span><b>${st.n ? `${st.w}-${st.l}${st.p ? '-' + st.p : ''}` : '—'}</b></div>
+        <div><span>Open</span><b>${open.length}</b></div>
+        <div><span>At stake</span><b>${money(open.reduce((t, x) => t + (+x.stake || 0), 0))}</b></div>
+      </div>
+      <nav class="tabs bt-tabs">${[['live', `Live${games.some((x) => x.g.state === 'in') ? ' ●' : ''}`], ['open', `Open (${open.length})`], ['settled', 'Settled'], ['stats', 'Stats']].map(([k, v]) => `<a href="#/bets/${k}" data-replace class="${k === tab ? 'on' : ''}">${v}</a>`).join('')}</nav>`;
     let body;
     if (tab === 'live') body = liveView(games, list, info);
     else if (tab === 'stats') body = statsView(done);
@@ -338,28 +344,41 @@ window.Bets = (() => {
   }
   const firstDate = (b) => Math.min(...b.legs.map((l) => +new Date(l.date || b.created) || b.created));
 
+  const BOOK_COLOR = { fanduel: '#1493ff', draftkings: '#53d337', fanatics: '#e4002b', betmgm: '#bfa36b', caesars: '#0f4c3a', espn: '#c8102e' };
+  const bookDot = (name) => `<i class="bt-book" style="background:${BOOK_COLOR[String(name || 'FanDuel').toLowerCase().replace(/[^a-z]/g, '').replace(/bet$/, '')] || 'var(--mute)'}"></i>`;
+  function legIcon(res, e) {
+    if (res === 'won') return '<span class="bt-ic won" aria-label="Won">✓</span>';
+    if (res === 'lost') return '<span class="bt-ic lost" aria-label="Lost">✕</span>';
+    if (res === 'push') return '<span class="bt-ic push" aria-label="Push">–</span>';
+    if (e?.state === 'in') return `<span class="bt-ic live ${e.standing === 'win' ? 'win' : e.standing === 'lose' ? 'lose' : ''}" aria-label="Live"></span>`;
+    return '<span class="bt-ic" aria-label="Not started"></span>';
+  }
   function betCard(b, info) {
+    let anyLive = false, anyLose = false, allWin = true;
     const legs = b.legs.map((l) => {
       const e = info[b.id + ':' + l.id];
       const res = l.result || e?.result;
+      if (!res && e?.state === 'in') { anyLive = true; if (e.standing === 'lose') anyLose = true; if (e.standing !== 'win') allWin = false; }
+      if (res === 'lost') anyLose = true;
       const badge = res ? `<span class="bt-badge ${res}">${res === 'won' ? 'Won' : res === 'lost' ? 'Lost' : 'Push'}</span>`
         : e?.state === 'in' ? `<span class="bt-badge ${e.standing === 'win' ? 'win' : e.standing === 'lose' ? 'lose' : ''}">${e.standing === 'win' ? 'Winning' : e.standing === 'lose' ? 'Losing' : 'Live'}</span>` : '';
       const g = e?.g;
       const game = l.gameId ? `<a class="small tlink" href="#/game/${esc(l.sport)}/${esc(l.gameId)}">${esc(l.away?.abbr || l.away?.name || '')} ${g && g.state !== 'pre' ? g.a : ''} @ ${esc(l.home?.abbr || l.home?.name || '')} ${g && g.state !== 'pre' ? g.h : ''} · ${esc(g ? (g.state === 'pre' ? when(g.date) : g.detail) : when(l.date))}</a>` : '';
       const manual = !res && b.status === 'open' && (l.market === 'other' || e?.unknown || (l.market === 'prop' && e?.state === 'post'))
         ? `<span class="bt-manual">Mark: <button type="button" class="ghost" data-bt-leg="${esc(b.id)}:${esc(l.id)}:won">Won</button><button type="button" class="ghost" data-bt-leg="${esc(b.id)}:${esc(l.id)}:lost">Lost</button><button type="button" class="ghost" data-bt-leg="${esc(b.id)}:${esc(l.id)}:push">Push</button></span>` : '';
-      return `<div class="bt-leg"><div class="bt-l1"><b>${esc(legText(l))}</b>${l.odds && b.legs.length > 1 ? ` <span class="small">${fmtOdds(l.odds)}</span>` : ''} ${badge}</div>
-        ${game}${e?.text && !res ? ` <span class="small bt-txt">· ${esc(e.text)}</span>` : ''}${res ? '' : bar(l, e)}${manual}</div>`;
+      return `<div class="bt-leg">${legIcon(res, e)}<div class="bt-lb"><div class="bt-l1"><b>${esc(legText(l))}</b>${l.odds && b.legs.length > 1 ? ` <span class="small">${fmtOdds(l.odds)}</span>` : ''} ${res ? '' : badge}</div>
+        ${game}${e?.text && !res ? ` <span class="small bt-txt">· ${esc(e.text)}</span>` : ''}${res ? '' : bar(l, e)}${manual}</div></div>`;
     }).join('');
+    const tone = b.status !== 'open' ? b.status : anyLose ? 'lose' : anyLive && allWin ? 'win' : anyLive ? 'live' : '';
     const p = profit(b);
-    const tail = b.status === 'open'
-      ? `<span>Stake ${money(b.stake)} · to win ${money(toWin(b.stake, b.odds))}</span>`
-      : `<span>Stake ${money(b.stake)} · <b class="${p > 0 ? 'bt-up' : p < 0 ? 'bt-down' : ''}">${b.status === 'push' || b.status === 'void' ? 'Push, stake back' : signed(p)}</b></span>`;
+    const tail = `<div class="bt-money2"><div><span>Stake</span><b>${money(b.stake)}</b></div>${b.status === 'open'
+      ? `<div><span>To win</span><b>${money(toWin(b.stake, b.odds))}</b></div>`
+      : `<div><span>${b.status === 'push' || b.status === 'void' ? 'Result' : 'Profit'}</span><b class="${p > 0 ? 'bt-up' : p < 0 ? 'bt-down' : ''}">${b.status === 'push' || b.status === 'void' ? 'Stake back' : signed(p)}</b></div>`}</div>`;
     const st = b.status === 'open' ? '' : `<span class="bt-badge ${b.status}">${{ won: 'Won', lost: 'Lost', push: 'Push', void: 'Void', cashout: 'Cashed out' }[b.status]}</span>`;
-    return `<div class="card bt">
-      <div class="bt-head"><span class="small">${b.legs.length > 1 ? `${b.legs.length}-leg parlay` : 'Single'} · ${esc(b.book || 'FanDuel')}</span><span class="bt-odds">${fmtOdds(b.odds)}</span>${st}</div>
-      ${legs}
-      <div class="bt-foot">${tail}<details class="bt-more"><summary class="small">More</summary>
+    return `<div class="card bt ${tone ? 'tone-' + tone : ''}">
+      <div class="bt-head"><span class="bt-type">${b.legs.length > 1 ? `${b.legs.length}-leg parlay` : 'Single'}</span><span class="small bt-bk">${bookDot(b.book)}${esc(b.book || 'FanDuel')}</span>${st}<span class="bt-odds">${fmtOdds(b.odds)}</span></div>
+      <div class="bt-legs">${legs}</div>
+      <div class="bt-foot">${tail}<details class="bt-more"><summary aria-label="More">⋯</summary>
         <div class="row">${b.status === 'open' ? `<button type="button" class="ghost" data-bt-cashout="${esc(b.id)}">Cashed out…</button><button type="button" class="ghost" data-bt-status="${esc(b.id)}:void">Void</button>` : `<button type="button" class="ghost" data-bt-status="${esc(b.id)}:open">Reopen</button>`}
         <a class="btn ghost" href="#/bets/edit/${esc(b.id)}">Edit</a><button type="button" class="ghost" data-bt-delete="${esc(b.id)}">Delete</button>
         ${fdLink(b.fdLink) ? `<a class="btn ghost" href="${esc(fdLink(b.fdLink))}" target="_blank" rel="noopener">Open in ${linkBook(b.fdLink)}</a>` : ''}
@@ -506,8 +525,8 @@ window.Bets = (() => {
       <div class="band"><div><h1>${d.id ? 'Edit bet' : 'Add a bet'}</h1><p class="sub">Enter a bet you placed, or read it from a screenshot of your bet slip.</p></div></div>
       <form class="card bt-form" id="bt-form" data-bets>
         <div class="bt-scan">
-          <label class="btn ghost bt-filebtn">📷 Read a screenshot<input type="file" accept="image/*" id="bt-file" multiple hidden></label>
-          <button type="button" class="btn ghost" data-bt-paste>📋 Paste a copied photo</button>
+          <label class="btn bt-filebtn">📷 Screenshot<input type="file" accept="image/*" id="bt-file" multiple hidden></label>
+          <button type="button" class="btn ghost" data-bt-paste>📋 Paste a photo</button>
           <span class="small" id="bt-scan-msg">${esc(scanMsg)}</span>
         </div>
         ${d.ocr ? `<details class="small bt-ocr"><summary>What the app read from the screenshot</summary><pre>${esc(d.ocr)}</pre></details>` : ''}
@@ -769,7 +788,7 @@ window.Bets = (() => {
       if (fdLink(text)) { draft.fdLink = fdLink(text); const i = document.getElementById('bt-fdlink'); if (i) i.value = draft.fdLink; return setScan(`Added the ${linkBook(draft.fdLink)} link. Fill in the picks, or copy the bet's photo and paste that too.`); }
       setScan(none);
     } catch {
-      setScan('This browser won\'t share copied photos. Save the photo and use Read a screenshot instead.');
+      setScan('This browser won\'t share copied photos. Save the photo and use 📷 Screenshot instead.');
     }
   }
 
