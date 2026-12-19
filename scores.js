@@ -370,6 +370,7 @@ window.Scores = (() => {
       ${lineScore(sp, c, away, home)}
       ${TABS.length > 1 ? `<nav class="tabs">${TABS.map(([k, v]) => `<a href="#/game/${sp.key}/${esc(id)}/${k}" data-replace class="${k === tab ? 'on' : ''}">${v}</a>`).join('')}</nav>` : ''}
       ${body}
+      ${window.Bets ? Bets.gameSection(sp.key, id, d) : ''}
       <p class="small">${state.live ? 'Updates every 5 seconds. ' : ''}Stats from ESPN.</p>`;
   }
 

@@ -522,3 +522,7 @@ tr.bench td { opacity: .7; }
 .bt-lg-mid { font-size: 12px; color: var(--mute); text-align: center; }
 .bt-lg-mid.live { color: var(--loss); font-weight: 700; }
 .bt-lg.is-live { border-left: 3px solid var(--loss); }
+.bt-here { margin-top: 18px; scroll-margin-top: 12px; }
+.bt-here h2 { margin-bottom: 8px; }
+.bt-other { opacity: .75; }
+.bt-other .bt-l1 span:first-child { font-weight: 500; }

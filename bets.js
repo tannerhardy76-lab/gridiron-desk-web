@@ -928,11 +928,43 @@ window.Bets = (() => {
     const mine = load().filter((b) => b.legs.some((l) => l.sport === sportKey && l.gameId === String(id)));
     const add = `<a class="btn ghost bt-track" href="#/bets/new/${esc(sportKey)}/${esc(id)}">+ Track a bet</a>`;
     if (!mine.length) return `<div class="bt-game">${add}</div>`;
-    return `<div class="bt-game"><span class="small">Your bets on this game:</span> ${mine.map((b) => `<a class="bt-chip ${b.status}" href="#/bets/${b.status === 'open' ? 'open' : 'settled'}">${esc(b.legs.length > 1 ? `${b.legs.length}-leg parlay` : legText(b.legs[0]))}</a>`).join('')} ${add}</div>`;
+    return `<div class="bt-game"><span class="small">Your bets on this game:</span> ${mine.map((b) => `<a class="bt-chip ${b.status}" href="#/bets/${b.status === 'open' ? 'live' : 'settled'}" data-bt-jump>${esc(b.legs.length > 1 ? `${b.legs.length}-leg parlay` : legText(b.legs[0]))}</a>`).join('')} ${add}</div>`;
+  }
+  // "Your bets on this game", at the bottom of a game page (every tab): each bet with its picks in this game
+  // (live status and progress bars) and the rest of a parlay's picks.
+  function gameSection(sportKey, id, d) {
+    const here = (l) => l.sport === sportKey && l.gameId === String(id);
+    const mine = load().filter((b) => b.legs.some(here)).sort((x, y) => (x.status === 'open' ? 0 : 1) - (y.status === 'open' ? 0 : 1) || y.created - x.created);
+    if (!mine.length) return '';
+    const cards = mine.map((b) => {
+      const legs = b.legs.map((l) => {
+        if (here(l)) {
+          const e = d ? evalLeg(l, d) : null;
+          const res = l.result || e?.result;
+          const notYet = !res && e?.standing === 'lose' && e.state === 'in' && l.market === 'prop' && (YES_NO.has(l.stat) || l.ou !== 'under');
+          const badge = res ? `<span class="bt-badge ${res}">${res === 'won' ? 'Won' : res === 'lost' ? 'Lost' : 'Push'}</span>`
+            : !e || e.state === 'pre' ? '' : `<span class="bt-badge ${e.standing === 'win' ? 'win' : e.standing === 'lose' && !notYet ? 'lose' : ''}">${e.standing === 'win' ? 'Winning' : notYet ? 'Not yet' : e.standing === 'lose' ? 'Losing' : 'Live'}</span>`;
+          return `<div class="bt-leg"><div class="bt-l1"><b>${esc(legText(l))}</b>${l.odds && b.legs.length > 1 ? ` <span class="small">${fmtOdds(l.odds)}</span>` : ''} ${badge}</div>
+            ${e?.text && !res ? `<span class="small bt-txt">${esc(e.text)}</span>` : ''}${res ? '' : bar(l, e)}</div>`;
+        }
+        const res = l.result;
+        const other = l.gameId ? `<a class="small tlink" href="#/game/${esc(l.sport)}/${esc(l.gameId)}">${esc(l.away?.abbr || l.away?.name || '')} @ ${esc(l.home?.abbr || l.home?.name || '')}${l.date && !res ? ` · ${esc(when(l.date))}` : ''}</a>` : '';
+        return `<div class="bt-leg bt-other"><div class="bt-l1"><span>${esc(legText(l))}</span>${res ? ` <span class="bt-badge ${res}">${res === 'won' ? 'Won' : res === 'lost' ? 'Lost' : 'Push'}</span>` : ''}</div>${other}</div>`;
+      }).join('');
+      const p = profit(b);
+      const tail = b.status === 'open' ? `Stake ${money(b.stake)} · to win ${money(toWin(b.stake, b.odds))}`
+        : `Stake ${money(b.stake)} · <b class="${p > 0 ? 'bt-up' : p < 0 ? 'bt-down' : ''}">${b.status === 'push' || b.status === 'void' ? 'Push, stake back' : signed(p)}</b>`;
+      const st = b.status === 'open' ? '' : `<span class="bt-badge ${b.status}">${{ won: 'Won', lost: 'Lost', push: 'Push', void: 'Void', cashout: 'Cashed out' }[b.status]}</span>`;
+      return `<div class="card bt"><div class="bt-head"><span class="small">${b.legs.length > 1 ? `${b.legs.length}-leg parlay` : 'Single'} · ${esc(b.book || 'FanDuel')}${b.legs.length > 1 ? ` · ${b.legs.filter(here).length} in this game` : ''}</span><span class="bt-odds">${fmtOdds(b.odds)}</span>${st}</div>
+        ${legs}<div class="bt-foot"><span>${tail}</span><a class="small tlink" href="#/bets/${b.status === 'open' ? 'live' : 'settled'}">All bets ›</a></div></div>`;
+    }).join('');
+    return `<section id="bt-here" class="bt-here"><h2>Your bets on this game</h2>${cards}</section>`;
   }
 
   /* ---------- events ---------- */
   function onClick(e) {
+    const jump = e.target.closest('[data-bt-jump]');
+    if (jump && document.getElementById('bt-here')) { e.preventDefault(); document.getElementById('bt-here').scrollIntoView({ behavior: 'smooth', block: 'start' }); return true; }
     const t = e.target;
     if (t.closest('[data-bt-paste]')) { pasteImage(); return true; }
     const bb = t.closest('[data-bt-batch]');
@@ -1031,5 +1063,5 @@ window.Bets = (() => {
     else { sharedImage = img; if (location.hash === '#/bets/scan') rerender(); else location.hash = '#/bets/scan'; }
   });
 
-  return { init, view, forGame, onClick, afterRender, state, legText, evalLeg, settle, profit, parseSlip, _draft: () => draft, readImage, _ocr: ocr };
+  return { init, view, forGame, gameSection, onClick, afterRender, state, legText, evalLeg, settle, profit, parseSlip, _draft: () => draft, readImage, _ocr: ocr };
 })();
