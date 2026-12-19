@@ -482,3 +482,24 @@ tr.bench td { opacity: .7; }
 .bt-game { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
 .bt-chip { padding: 4px 10px; border-radius: 999px; background: var(--chip); color: var(--ink); text-decoration: none; font-size: 13px; }
 .bt-chip.won { color: var(--win); } .bt-chip.lost { color: var(--loss); }
+
+/* matchup lineups: whose team is whose */
+.lu-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; margin-top: 14px; padding: 8px 10px; border-radius: 8px; background: var(--chip, rgba(127,127,127,.14)); font-weight: 700; font-size: 15px; }
+.lu-head.mine { background: var(--turf); color: var(--turf-ink, #fff); }
+.lineups > div + div .lu-head, .mu-lineups > div + div .lu-head { margin-top: 26px; }
+@media (min-width: 621px) { .lineups > div + div .lu-head, .mu-lineups > div + div .lu-head { margin-top: 14px; } }
+.gh-tv { font-size: 13px; color: var(--mute); margin-top: 4px; text-align: center; }
+.hs.big { width: 72px; height: 72px; }
+/* start/sit */
+.ss { padding: 4px 14px; }
+.ss-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.ss-row:last-child { border-bottom: 0; }
+.ss-slot { width: 3.2em; flex: none; font-weight: 600; }
+.ss-p { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.ss-row.swap > .ss-p:not(.ss-in) { opacity: .6; }
+.ss-in { padding-left: 10px; border-left: 3px solid var(--turf); }
+.bt-bi { padding: 12px 14px; margin-bottom: 10px; display: grid; gap: 4px; }
+.bt-bi.ok { border-left: 4px solid var(--win, #1a7f37); }
+.bt-bi.todo { border-left: 4px solid var(--mute); }
+.bt-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.espn-signed { align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }

@@ -64,6 +64,16 @@
   }
 
   let PLAYERS = {};
+  // The Sleeper player matching an ESPN player, for "Fantasy stats" on player pages (when that sport's players are loaded).
+  window.App = Object.assign(window.App || {}, {
+    sleeperIdFor(sportKey, name, team) {
+      if (sportKey !== S.sport || !name) return null;
+      const n = (x) => String(x || '').toLowerCase().replace(/\b(jr|sr|ii|iii|iv|v)\b\.?/g, '').replace(/[^a-z]/g, '');
+      const want = n(name), t = String(team || '').toUpperCase();
+      const ids = Object.keys(PLAYERS).filter((id) => n(PLAYERS[id].n) === want);
+      return ids.find((id) => !t || PLAYERS[id].t === t || (t === 'WSH' && PLAYERS[id].t === 'WAS')) || ids[0] || null;
+    },
+  });
   async function loadPlayers(force = false) {
     let cached = null;
     const key = S.sport === 'nfl' ? 'players-v2' : 'players-v2-' + S.sport;
@@ -244,7 +254,7 @@
 
   /* ---------- views ---------- */
   let token = 0;
-  const areaOf = (p0) => (!p0 ? 'start' : p0 === 'scores' || p0 === 'game' || p0 === 'team' ? 'scores' : p0 === 'settings' ? 'settings' : p0 === 'bets' ? 'bets' : 'fantasy');
+  const areaOf = (p0) => (!p0 ? 'start' : p0 === 'scores' || p0 === 'game' || p0 === 'team' || p0 === 'athlete' ? 'scores' : p0 === 'settings' ? 'settings' : p0 === 'bets' ? 'bets' : 'fantasy');
   async function route() {
     const my = ++token;
     if (location.hash.startsWith('#/yahoo-auth')) { await Yahoo.finishSignIn(location.hash.split('?')[1], route); return; }
@@ -276,6 +286,7 @@
       else if (parts[0] === 'scores') html = await Scores.list(parts[1], parts[2]);
       else if (parts[0] === 'game') html = await Scores.game(parts[1], parts[2], parts[3]);
       else if (parts[0] === 'team') html = await Scores.team(parts[1], parts[2], parts[3]);
+      else if (parts[0] === 'athlete') html = await Scores.athlete(parts[1], parts[2]);
       else if (parts[0] === 'espn' && parts[1]) html = await ESPN.leagueView(parts[1], parts[2] || 'matchups', parts[3]);
       else if (parts[0] === 'yahoo' && parts[1]) html = await Yahoo.leagueView(parts[1], parts[2] || 'matchups', parts[3]);
       else if (area === 'fantasy' && (!S.user || S.sport === 'mlb') && !['players', 'compare'].includes(parts[0])) html = await espnHome();
@@ -382,7 +393,7 @@
   applyTheme();
 
   const settingsState = { addSport: null, acctErr: '', editing: false };
-  const ALERT_MODES = [['all', 'Every score, plus start and final'], ['big', 'Just the start and the final'], ['close', 'Scores late in close games, plus the final']];
+  const ALERT_MODES = [['all', 'Every score, plus start and final'], ['big', 'Just the start and the final'], ['periods', 'The score at the end of each quarter or period, plus start and final'], ['close', 'Scores late in close games, plus the final']];
   async function settingsView() {
     const t = theme();
     const sp = Scores.sport(settingsState.addSport) || Scores.SPORTS[0];
@@ -571,7 +582,7 @@
   };
 
   /* One league. */
-  const TABS = [['matchups', 'Matchups'], ['standings', 'Standings'], ['roster', 'Rosters'], ['moves', 'Transactions'], ['playoffs', 'Playoffs'], ['available', 'Available']];
+  const TABS = [['matchups', 'Matchups'], ['standings', 'Standings'], ['roster', 'Rosters'], ['moves', 'Transactions'], ['playoffs', 'Playoffs'], ['startsit', 'Start/sit'], ['available', 'Available']];
   async function leagueView(id, tab, extra) {
     let d = await leagueData(id);
     // A link to a league of the other sport switches Fantasy to that sport.
@@ -594,6 +605,7 @@
       body = await movesTab(d, week);
     } else if (tab === 'playoffs') body = await playoffsTab(d);
     else if (tab === 'available') body = await availableTab(d);
+    else if (tab === 'startsit') body = await startSitTab(d);
     const set = league.settings || {};
     const scoring = league.sport === 'nba' ? 'Points' : league.scoring_settings?.rec === 1 ? 'PPR' : league.scoring_settings?.rec === 0.5 ? 'Half PPR' : league.scoring_settings?.rec ? `${league.scoring_settings.rec} PPR` : 'Standard';
     const kind = set.type === 2 ? 'Dynasty' : set.type === 1 ? 'Keeper' : 'Redraft';
@@ -613,12 +625,14 @@
     const slots = (d.league.roster_positions || []).filter((p) => p !== 'BN');
     const lineup = (m) => {
       if (!m) return '';
+      const t = d.teams[m.roster_id];
+      const head = `<div class="lu-head ${t?.mine ? 'mine' : ''}"><span>${esc(t?.name || 'Team')}</span><b>${fmt(pts(m))}</b></div>`;
       const pp = m.players_points || {};
       const starters = (m.starters || []).map((id, i) =>
         `<div class="slot"><span class="pl"><span class="small" style="width:3.4em;flex:none">${esc((slots[i] || '').replace('SUPER_FLEX', 'SF').replace('IDP_FLEX', 'IDP'))}</span>${playerHtml(id)}</span><b>${fmt(m.starters_points?.[i] ?? pp[id])}</b></div>`).join('');
       const bench = (m.players || []).filter((id) => !(m.starters || []).includes(id))
         .map((id) => `<div class="slot small"><span>${playerHtml(id)}</span><b>${fmt(pp[id])}</b></div>`).join('');
-      return `<div>${starters}${bench ? `<div class="slot small" style="font-weight:600;border:0;padding-top:12px">Bench</div>${bench}` : ''}</div>`;
+      return `<div>${head}${starters}${bench ? `<div class="slot small" style="font-weight:600;border:0;padding-top:12px">Bench</div>${bench}` : ''}</div>`;
     };
     const game = (g) => {
       const [a, b] = d.teams[g[1]?.roster_id]?.mine ? [g[1], g[0]] : g;
@@ -764,6 +778,67 @@
       ${swaps.length ? `<p class="small"><b>Lineup fixes</b> from your bench</p>${swaps.sort((a, b) => b.gain - a.gain).map((x) => line(x, 'Start over')).join('')}` : ''}
       ${adds.length ? `<p class="small"><b>Pickups</b> from free agents</p>${adds.sort((a, b) => b.gain - a.gain).slice(0, 5).map((x) => line(x, 'Add for')).join('')}` : ''}
       <p class="small">Uses Sleeper's projections for week ${week} with this league's scoring. Injured, out or bye-week starters count as 0.</p></section>`;
+  }
+
+  // This week's projected points for every player at these positions, with this league's scoring.
+  async function weekProjections(league, positions) {
+    const week = curWeek(league);
+    const q = [...positions].filter((p) => !/FLEX/.test(p) && p !== 'BN').map((p) => 'position[]=' + encodeURIComponent(p)).join('&');
+    const rows = await api(`https://api.sleeper.app/projections/${S.sport}/${encodeURIComponent(league.season)}/${week}?season_type=regular&${q}`, 600_000).catch(() => []);
+    const sum = {};
+    for (const x of rows) { const t = (sum[x.player_id] ||= {}); for (const [k, v] of Object.entries(x.stats || {})) if (typeof v === 'number') t[k] = (t[k] || 0) + v; }
+    const score = scorer(league);
+    return { week, proj: Object.fromEntries(Object.entries(sum).map(([id, st]) => [id, score(st)])) };
+  }
+
+  /* Start/sit: the best lineup from my roster by this week's projections, next to the one I've set. */
+  async function startSitTab(d) {
+    const { league, my } = d;
+    if (!my) return '<div class="empty">Start/sit needs your team in this league.</div>';
+    if (league.status === 'complete') return '<div class="empty">This season is over.</div>';
+    const pos = new Set();
+    for (const sl of league.roster_positions || []) (FLEX[sl] || [sl]).forEach((p) => sl !== 'BN' && pos.add(p));
+    const { week, proj } = await weekProjections(league, pos);
+    if (!Object.keys(proj).length) return `<div class="empty">Sleeper has no projections for week ${week} yet.</div>`;
+    const slots = (league.roster_positions || []).filter((p) => p !== 'BN');
+    const starters = my.roster.starters || [];
+    const reserve = new Set([...(my.roster.reserve || []), ...(my.roster.taxi || [])]);
+    const pool = (my.roster.players || []).filter((id) => !reserve.has(id));
+    const fits = (id, slot) => (FLEX[slot] || [slot]).some((p) => pl(id).fp.includes(p) || pl(id).p === p);
+    const val = (id) => (!id || id === '0' || badInj(pl(id).i) ? 0 : proj[id] || 0);
+    const note = (id) => (!id || id === '0' ? 'Empty' : badInj(pl(id).i) ? pl(id).i : !(id in proj) ? 'No game' : '');
+    // Fill the strictest slots first, each with the best player left who fits.
+    const order = slots.map((sl, i) => ({ sl, i, n: (FLEX[sl] || [sl]).length })).sort((a, b) => a.n - b.n);
+    const best = Array(slots.length).fill(null), used = new Set();
+    for (const { sl, i } of order) {
+      const pick = pool.filter((id) => !used.has(id) && fits(id, sl)).sort((a, b) => val(b) - val(a))[0];
+      if (pick) { used.add(pick); best[i] = pick; }
+    }
+    // Keep my own choice where it's as good, so only real changes show.
+    for (let i = 0; i < slots.length; i++) {
+      const mine = starters[i];
+      if (mine && mine !== '0' && best[i] !== mine && val(mine) >= val(best[i]) && fits(mine, slots[i])) {
+        const j = best.indexOf(mine);
+        if (j >= 0 && fits(best[i], slots[j])) [best[i], best[j]] = [best[j], best[i]];
+      }
+    }
+    const curTotal = starters.reduce((t, id) => t + val(id), 0), bestTotal = best.reduce((t, id) => t + val(id), 0);
+    const startSet = new Set(starters);
+    const changes = best.map((id, i) => ({ i, id, out: starters[i] })).filter((x) => x.id && !startSet.has(x.id));
+    const slotName = (x) => esc(x.replace('SUPER_FLEX', 'SF').replace('IDP_FLEX', 'IDP'));
+    const cell = (id) => (id && id !== '0' ? `${playerHtml(id)}` : '<span class="small">Empty</span>');
+    const rows = slots.map((sl, i) => {
+      const cur = starters[i], rec = best[i], swap = rec && rec !== cur && !startSet.has(rec);
+      return `<div class="ss-row ${swap ? 'swap' : ''}"><span class="small ss-slot">${slotName(sl)}</span>
+        <span class="ss-p">${cell(cur)}<span class="small">${note(cur) ? `<span class="inj">${esc(note(cur))}</span>` : `proj ${fmt(val(cur))}`}</span></span>
+        ${swap ? `<span class="ss-p ss-in"><span class="small">Start instead</span>${cell(rec)}<span class="small">proj ${fmt(val(rec))} · <b class="wv-g">+${fmt(val(rec) - val(cur))}</b></span></span>` : ''}</div>`;
+    }).join('');
+    const bench = pool.filter((id) => !best.includes(id)).sort((a, b) => val(b) - val(a));
+    return `<section class="card wv-card"><h3>Start/sit · week ${week}</h3>
+        <p>${changes.length ? `Your best lineup projects <b>${fmt(bestTotal)}</b>, <b class="wv-g">+${fmt(bestTotal - curTotal)}</b> over the lineup you've set (${fmt(curTotal)}).` : `Your lineup is already your best one: <b>${fmt(curTotal)}</b> projected.`}</p>
+        <p class="small">Uses Sleeper's projections with this league's scoring. Out, injured reserve and bye-week players count as 0. Make changes in the Sleeper app.</p></section>
+      <div class="card ss">${rows}</div>
+      ${bench.length ? `<h3 class="gs-h">Bench</h3><div class="card ss">${bench.map((id) => `<div class="ss-row"><span class="ss-p">${cell(id)}<span class="small">${note(id) ? `<span class="inj">${esc(note(id))}</span>` : `proj ${fmt(val(id))}`}</span></span></div>`).join('')}</div>` : ''}`;
   }
 
   async function availableTab(d) {
@@ -1143,11 +1218,11 @@
   // The Android app fires this after a permission prompt or a trip to Settings, so alert banners stay current.
   window.addEventListener('gd-native', () => { if (/^#\/(scores|game|team|settings)/.test(location.hash)) route(); });
 
-  // Live games: refresh every 10 seconds while one on screen is live.
+  // Live games: refresh every 5 seconds while one on screen is live.
   setInterval(() => {
     if (document.hidden || sheet.open || !Scores.state.live) return;
     if (/^#\/(scores|game|team)/.test(location.hash)) route();
-  }, 10_000);
+  }, 5_000);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && Scores.state.live && /^#\/(scores|game|team)/.test(location.hash)) route();
   });

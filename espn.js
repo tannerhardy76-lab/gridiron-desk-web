@@ -58,11 +58,11 @@ window.ESPN = (() => {
   const leagueUrl = (l, views, extra = '') => `${HOST}${l.game}/seasons/${l.season}/segments/0/leagues/${encodeURIComponent(l.id)}?${views.map((v) => 'view=' + v).join('&')}${extra}`;
 
   // Finds which sport and season a league ID belongs to.
-  async function find(id) {
+  async function find(id, only) {
     const y = new Date().getFullYear();
     let lastErr = null;
-    for (const game of ['ffl', 'fba', 'flb']) {
-      for (const season of game === 'fba' ? [y + 1, y] : [y, y + 1, y - 1]) {
+    for (const game of only ? [only.game] : ['ffl', 'fba', 'flb']) {
+      for (const season of only ? [only.season] : game === 'fba' ? [y + 1, y] : [y, y + 1, y - 1]) {
         try {
           const d = await get(`${HOST}${game}/seasons/${season}/segments/0/leagues/${encodeURIComponent(id)}?view=mSettings&view=mTeam`, 60_000);
           if (d?.settings) return { id: String(id), game, season, name: d.settings.name || `ESPN league ${id}`, teams: (d.teams || []).map((t) => ({ id: t.id, name: teamName(t), owners: t.owners || [] })) };
@@ -192,7 +192,7 @@ window.ESPN = (() => {
       return `<details class="card mu" ${isMine ? 'open' : ''}><summary>
         <div class="vs"><div class="side ${a > h && ta ? 'lead' : ''}"><span class="name">${esc(ta ? teamName(ta) : 'Bye week')}</span>${ta ? `<span class="pts">${fmt(a)}</span>${proj(A)}` : ''}</div>
           <span class="dash">vs</span><div class="side r ${h > a ? 'lead' : ''}"><span class="name">${esc(th ? teamName(th) : 'Bye')}</span><span class="pts">${fmt(h)}</span>${proj(H)}</div></div></summary>
-        <div class="mu-lineups">${ta ? `<div>${lineup(l.game, A, pro)}</div>` : ''}<div>${lineup(l.game, H, pro)}</div></div>
+        <div class="mu-lineups">${ta ? `<div><div class="lu-head ${isMine && mine?.id === ta.id ? 'mine' : ''}"><span>${esc(teamName(ta))}</span><b>${fmt(a)}</b></div>${lineup(l.game, A, pro)}</div>` : ''}<div>${th ? `<div class="lu-head ${isMine && mine?.id === th.id ? 'mine' : ''}"><span>${esc(teamName(th))}</span><b>${fmt(h)}</b></div>` : ''}${lineup(l.game, H, pro)}</div></div>
         ${l.game !== 'ffl' ? `<p class="small">Points shown per player are for today; team totals are for the whole matchup ${period}.</p>` : ''}</details>`;
     }).join('');
   }
@@ -223,16 +223,22 @@ window.ESPN = (() => {
   function settingsSection() {
     const ls = leagues();
     const a = auth();
+    const signIn = native?.espnSignIn
+      ? (a.s2 && a.swid
+        ? `<div class="row espn-signed"><span>✓ Signed in to ESPN</span><button type="button" class="ghost" data-espn-find>${ui.finding ? 'Looking…' : 'Find my leagues'}</button><button type="button" class="ghost" data-espn-signout>Sign out</button></div>`
+        : `<button type="button" data-espn-signin>Sign in with ESPN</button><p class="small">Signs in on ESPN's own page and adds your leagues, private ones included. Your ESPN login stays on this phone.</p>`)
+      : '';
     const rows = ls.map((l) => `<div class="fav espn-row"><span class="espn-badge">ESPN</span>
       <div class="fav-n"><a class="tlink" href="#/espn/${esc(l.id)}/matchups"><b>${esc(l.name)}</b></a><div class="small">${GAME_NAME[l.game]} · ${esc(l.season)} · ID ${esc(l.id)}</div></div>
       <button type="button" class="ghost xbtn" data-espn-remove="${esc(l.id)}">Remove</button>
       <label class="fav-mode small">My team <select data-espn-myteam="${esc(l.id)}"><option value="">Not in this league</option>${(l.teams || []).map((t) => `<option value="${t.id}" ${String(l.team) === String(t.id) ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select></label></div>`).join('');
     return `<section class="set"><h2>ESPN leagues</h2>
       <p class="small">Add ESPN fantasy football, basketball or baseball leagues by league ID. It's the number after <b>leagueId=</b> in the league's address on espn.com; you can paste the whole address.</p>
+      ${signIn}${ui.msg ? `<p class="small">${esc(ui.msg)}</p>` : ''}
       <div class="favs">${rows || '<p class="small">No ESPN leagues yet.</p>'}</div>
       <form id="espn-form" class="row"><input id="espn-id" placeholder="League ID or ESPN league link" autocomplete="off" required><button type="submit">${ui.busy ? 'Checking…' : 'Add'}</button></form>
       <p class="err" role="alert">${esc(ui.err)}</p>
-      ${canPrivate ? `<details class="espn-private"><summary>Private league? Add your ESPN login cookies</summary>
+      ${canPrivate ? `<details class="espn-private"><summary>${native?.espnSignIn ? 'Or enter your ESPN login cookies yourself' : 'Private league? Add your ESPN login cookies'}</summary>
         <p class="small">Private leagues need two cookies from espn.com: sign in to espn.com on a computer, open the browser's developer tools, then Application (or Storage) → Cookies → espn.com, and copy <b>espn_s2</b> and <b>SWID</b>. They stay on this phone and are only sent to ESPN. They also pick your team automatically.</p>
         <label class="small" for="espn-s2">espn_s2</label><input id="espn-s2" value="${esc(a.s2)}" autocomplete="off">
         <label class="small" for="espn-swid">SWID</label><input id="espn-swid" value="${esc(a.swid)}" placeholder="{XXXXXXXX-XXXX-…}" autocomplete="off">
@@ -258,8 +264,66 @@ window.ESPN = (() => {
     rerender();
   }
 
+  /* ---------- "Sign in with ESPN" (Android app) ---------- */
+  let rerenderSettings = () => {};
+  // Every fantasy league the signed-in person is in, from ESPN's fan API.
+  async function findMine(rerender) {
+    const a = auth();
+    if (!a.s2 || !a.swid || !native?.espnGet) return;
+    ui.finding = true; ui.msg = ''; rerender();
+    try {
+      const url = `https://fan.api.espn.com/apis/v2/fans/${encodeURIComponent(a.swid)}?displayHiddenPrefs=true&context=fantasy&useCookieAuth=true&source=fantasyapp-ios&featureFlags=challengeEntries`;
+      const body = JSON.parse(native.espnGet(url, a.s2, a.swid));
+      if (body && '__error' in body) throw httpError(body.__error);
+      // Entries look like {abbrev: 'FFL', seasonId: 2026, groups: [{groupId: 123}]}; walk the whole answer for them.
+      const found = new Map();
+      const walk = (o) => {
+        if (!o || typeof o !== 'object') return;
+        if (Array.isArray(o)) { o.forEach(walk); return; }
+        const game = String(o.abbrev || o.gameAbbrev || '').toLowerCase();
+        if (Array.isArray(o.groups) && SPORT[game]) {
+          for (const g of o.groups) if (g?.groupId) found.set(String(g.groupId), { game, season: +o.seasonId || null });
+        }
+        Object.values(o).forEach(walk);
+      };
+      walk(body);
+      let added = 0;
+      for (const [id, w] of found) {
+        if (leagues().some((l) => l.id === id)) continue;
+        try {
+          const f = await find(id, w.season ? w : null);
+          const me = f.teams.find((t) => t.owners.includes(a.swid));
+          saveLeagues([...leagues(), { id: f.id, game: f.game, season: f.season, name: f.name, team: me ? me.id : null, teams: f.teams.map(({ id: tid, name }) => ({ id: tid, name })) }]);
+          added++;
+        } catch {}
+      }
+      ui.msg = !found.size ? 'ESPN didn\'t list any fantasy leagues for this account. You can still add a league by its ID below.'
+        : added ? `Added ${added} league${added === 1 ? '' : 's'} from your ESPN account.` : 'All your ESPN leagues are already added.';
+    } catch (e) {
+      ui.msg = `Couldn't list your ESPN leagues (${e.message}). Add them by league ID below; private ones work now that you're signed in.`;
+    }
+    ui.finding = false;
+    rerender();
+  }
+  window.addEventListener('gd-espn-signin', () => {
+    let r = null;
+    try { r = JSON.parse(native?.takeEspnSignIn?.() || 'null'); } catch {}
+    if (!r?.s2 || !r?.swid) { ui.msg = 'ESPN sign-in was cancelled.'; rerenderSettings(); return; }
+    store.set('espn-auth', { s2: r.s2, swid: r.swid });
+    cache.clear();
+    findMine(rerenderSettings);
+  });
+
   // Click and change handlers; each returns true when it handled the event.
   function onClick(e, rerender) {
+    rerenderSettings = rerender;
+    if (e.target.closest('[data-espn-signin]')) { ui.msg = ''; native.espnSignIn(); return true; }
+    if (e.target.closest('[data-espn-find]')) { findMine(rerender); return true; }
+    if (e.target.closest('[data-espn-signout]')) {
+      store.set('espn-auth', { s2: '', swid: '' });
+      try { native.espnSignOut?.(); } catch {}
+      cache.clear(); ui.msg = 'Signed out of ESPN. Public leagues still work.'; rerender(); return true;
+    }
     const rm = e.target.closest('[data-espn-remove]');
     if (rm) { saveLeagues(leagues().filter((l) => l.id !== rm.dataset.espnRemove)); rerender(); return true; }
     if (e.target.closest('[data-espn-auth]')) {

@@ -25,7 +25,13 @@ window.Bets = (() => {
     const legs = [];
     for (const b of list) if (b.status === 'open') for (const l of b.legs) {
       if (!l.gameId || l.result) continue;
-      legs.push({ bet: b.id, leg: l.id, sport: l.sport, path: S().sport(l.sport)?.path || '', game: l.gameId, market: l.market, pick: l.pick || '', line: l.line ?? null, ou: l.ou || '', desc: legText(l), parlay: b.legs.length > 1 });
+      legs.push({
+        bet: b.id, leg: l.id, sport: l.sport, path: S().sport(l.sport)?.path || '', game: l.gameId, market: l.market, pick: l.pick || '', line: l.line ?? null, ou: l.ou || '', desc: legText(l), parlay: b.legs.length > 1,
+        // For the widget and alerts: the whole bet, and how to grade a prop from the box score.
+        title: b.legs.length > 1 ? `${b.legs.length}-leg parlay ${fmtOdds(b.odds)}` : `${legText(l)} ${fmtOdds(b.odds)}`, legs: b.legs.length,
+        done: b.legs.filter((x) => x.result === 'won' || x.result === 'push').length,
+        player: l.player || '', keys: l.market === 'prop' ? STAT_KEYS[l.stat] || (l.stat === 'sGoals' || l.stat === 'anyScorer' ? ['totalGoals'] : []) : [], yes: YES_NO.has(l.stat),
+      });
     }
     try { native.setBets(JSON.stringify(legs)); } catch {}
   }
@@ -97,54 +103,27 @@ window.Bets = (() => {
     }
     return hit;
   }
+  // The box-score stats each prop adds up (also sent to the Android app, which grades bets in the background).
+  const STAT_KEYS = {
+    passYds: ['passing.passingYards'], passTD: ['passing.passingTouchdowns'], completions: ['passing.completions'], passAtt: ['passing.passingAttempts'], ints: ['passing.interceptions'],
+    rushYds: ['rushing.rushingYards'], rushAtt: ['rushing.rushingAttempts'], recYds: ['receiving.receivingYards'], receptions: ['receiving.receptions'],
+    rushRecYds: ['rushing.rushingYards', 'receiving.receivingYards'],
+    anyTD: ['rushing.rushingTouchdowns', 'receiving.receivingTouchdowns', 'kickReturns.kickReturnTouchdowns', 'puntReturns.puntReturnTouchdowns', 'interceptions.interceptionTouchdowns', 'defensive.defensiveTouchdowns'],
+    kickPts: ['kicking.totalKickingPoints'], tackles: ['defensive.totalTackles'],
+    pts: ['points'], reb: ['rebounds'], ast: ['assists'], threes: ['threePointFieldGoalsMade'], pra: ['points', 'rebounds', 'assists'], pr: ['points', 'rebounds'], pa: ['points', 'assists'], ra: ['rebounds', 'assists'],
+    stl: ['steals'], blk: ['blocks'], tov: ['turnovers'],
+    goals: ['goals'], anyGoal: ['goals'], hAst: ['assists'], hPts: ['goals', 'assists'], shots: ['shotsTotal'], saves: ['saves'],
+    hits: ['batting.hits'], runs: ['batting.runs'], rbi: ['batting.RBIs'], hr: ['batting.homeRuns'], hrr: ['batting.hits', 'batting.runs', 'batting.RBIs'], bb: ['batting.walks'], ks: ['pitching.strikeouts'], ksBat: ['batting.strikeouts'],
+    sShots: ['shotsOnTarget'],
+  };
   function statValue(d, player, stat) {
     const rows = playerRows(d, player);
     if (!rows.length) return null;
-    const sum = (...ks) => rows.reduce((t, r) => t + ks.reduce((s, k) => s + (r[k] || 0), 0), 0);
     const first = (k) => { for (const r of rows) if (r[k] != null) return r[k]; return 0; };
-    switch (stat) {
-      case 'passYds': return first('passing.passingYards');
-      case 'passTD': return first('passing.passingTouchdowns');
-      case 'completions': return first('passing.completions');
-      case 'passAtt': return first('passing.passingAttempts');
-      case 'ints': return first('passing.interceptions');
-      case 'rushYds': return first('rushing.rushingYards');
-      case 'rushAtt': return first('rushing.rushingAttempts');
-      case 'recYds': return first('receiving.receivingYards');
-      case 'receptions': return first('receiving.receptions');
-      case 'rushRecYds': return first('rushing.rushingYards') + first('receiving.receivingYards');
-      case 'anyTD': return first('rushing.rushingTouchdowns') + first('receiving.receivingTouchdowns') + first('kickReturns.kickReturnTouchdowns') + first('puntReturns.puntReturnTouchdowns') + first('interceptions.interceptionTouchdowns') + first('defensive.defensiveTouchdowns');
-      case 'kickPts': return first('kicking.totalKickingPoints');
-      case 'tackles': return first('defensive.totalTackles');
-      case 'pts': return first('points');
-      case 'reb': return first('rebounds');
-      case 'ast': return first('assists');
-      case 'threes': return first('threePointFieldGoalsMade');
-      case 'pra': return first('points') + first('rebounds') + first('assists');
-      case 'pr': return first('points') + first('rebounds');
-      case 'pa': return first('points') + first('assists');
-      case 'ra': return first('rebounds') + first('assists');
-      case 'stl': return first('steals');
-      case 'blk': return first('blocks');
-      case 'tov': return first('turnovers');
-      case 'goals': case 'anyGoal': return first('goals');
-      case 'hAst': return first('assists');
-      case 'hPts': return first('goals') + first('assists');
-      case 'shots': return first('shotsTotal');
-      case 'saves': return first('saves');
-      case 'hits': return first('batting.hits');
-      case 'runs': return first('batting.runs');
-      case 'rbi': return first('batting.RBIs');
-      case 'hr': return first('batting.homeRuns');
-      case 'hrr': return first('batting.hits') + first('batting.runs') + first('batting.RBIs');
-      case 'bb': return first('batting.walks');
-      case 'ks': return first('pitching.strikeouts');
-      case 'ksBat': return first('batting.strikeouts');
-      case 'sGoals': case 'anyScorer': return first('totalGoals') || first('goals');
-      case 'sShots': return first('shotsOnTarget');
-      default: return sum();
-    }
+    if (stat === 'sGoals' || stat === 'anyScorer') return first('totalGoals') || first('goals');
+    return (STAT_KEYS[stat] || []).reduce((t, k) => t + first(k), 0);
   }
+
 
   /* ---------- games ---------- */
   const cache = new Map();
@@ -267,6 +246,7 @@ window.Bets = (() => {
   async function view(sub, a, b) {
     if (sub === 'new' || sub === 'scan') return formView(sub === 'scan' ? 'scan' : a, b);
     if (sub === 'edit' && a) return formView(null, null, a);
+    if (sub === 'batch') return batchView();
     const tab = ['open', 'settled', 'stats'].includes(sub) ? sub : 'open';
     const { list, info } = await refresh();
     state.live = Object.values(info).some((e) => e.state === 'in');
@@ -384,10 +364,6 @@ window.Bets = (() => {
       draft = blankBet();
       if (sportOrScan && sportOrScan !== 'scan' && gameId) await prefillFromGame(draft.legs[0], sportOrScan, gameId);
     }
-    if (sportOrScan === 'scan' && native?.takeSharedImage) {
-      const img = native.takeSharedImage();
-      if (img) setTimeout(() => readImage(img), 50);
-    }
     await Promise.all([...new Set(draft.legs.map((l) => l.sport))].map(async (k) => { if (!games[k]) games[k] = await gameList(k).catch(() => []); }));
     await Promise.all(draft.legs.map(ensureGame));
     return formHtml();
@@ -453,7 +429,7 @@ window.Bets = (() => {
       <div class="band"><div><h1>${d.id ? 'Edit bet' : 'Add a bet'}</h1><p class="sub">Enter a bet you placed, or read it from a screenshot of your bet slip.</p></div></div>
       <form class="card bt-form" id="bt-form" data-bets>
         <div class="bt-scan">
-          <label class="btn ghost bt-filebtn">📷 Read a screenshot<input type="file" accept="image/*" id="bt-file" hidden></label>
+          <label class="btn ghost bt-filebtn">📷 Read a screenshot<input type="file" accept="image/*" id="bt-file" multiple hidden></label>
           <button type="button" class="btn ghost" data-bt-paste>📋 Paste a copied photo</button>
           <span class="small" id="bt-scan-msg">${esc(scanMsg)}</span>
         </div>
@@ -531,28 +507,94 @@ window.Bets = (() => {
     const odds = draft.odds !== '' ? draft.odds : draft.legs.length > 1 ? parlayOdds(draft.legs) : draft.legs[0].odds;
     el.innerHTML = winLine(draft.stake, odds);
   }
-  function submit() {
-    const d = draft, err = (m) => { const e = document.getElementById('bt-err'); if (e) e.textContent = m; };
-    const stake = parseNum(document.getElementById('bt-stake')?.value);
-    const odds = parseOdds(document.getElementById('bt-odds')?.value) || (d.legs.length > 1 ? parlayOdds(d.legs) : '');
-    if (!(stake > 0)) return err('Enter how much you bet.');
-    if (!odds) return err('Enter the odds, like -110 or +150.');
+  // What's missing before a bet can be saved, or '' when it's complete.
+  function problem(d, stake, odds) {
+    if (!(stake > 0)) return 'Enter how much you bet.';
+    if (!odds) return 'Enter the odds, like -110 or +150.';
     for (const [i, l] of d.legs.entries()) {
       const n = d.legs.length > 1 ? `Leg ${i + 1}: ` : '';
-      if (l.market !== 'other' && !l.gameId) return err(`${n}choose the game.`);
-      if (['spread', 'total'].includes(l.market) && l.line === '') return err(`${n}enter the line.`);
-      if (l.market === 'prop' && (!l.player || !l.stat)) return err(`${n}enter the player and stat.`);
-      if (l.market === 'prop' && !YES_NO.has(l.stat) && l.line === '') return err(`${n}enter the line.`);
-      if (l.market === 'other' && !l.label) return err(`${n}describe the bet.`);
+      if (l.market !== 'other' && !l.gameId) return `${n}choose the game.`;
+      if (['spread', 'total'].includes(l.market) && l.line === '') return `${n}enter the line.`;
+      if (l.market === 'prop' && (!l.player || !l.stat)) return `${n}enter the player and stat.`;
+      if (l.market === 'prop' && !YES_NO.has(l.stat) && l.line === '') return `${n}enter the line.`;
+      if (l.market === 'other' && !l.label) return `${n}describe the bet.`;
     }
+    return '';
+  }
+  function store1(d, stake, odds) {
     const legs = d.legs.map(({ prefill, ...l }) => { void prefill; return { ...l, result: l.result || null }; });
     const bet = { id: d.id || uid(), created: d.created || Date.now(), stake, odds, book: d.book || 'FanDuel', legs, status: d.status || 'open' };
     if (bet.status === 'open') { const s = settle(bet); if (s !== 'open') { bet.status = s; bet.settled = Date.now(); } }
     const list = load().filter((x) => x.id !== bet.id);
     list.push(bet);
     save(list);
+  }
+  function submit() {
+    const d = draft, err = (m) => { const e = document.getElementById('bt-err'); if (e) e.textContent = m; };
+    const stake = parseNum(document.getElementById('bt-stake')?.value);
+    const odds = parseOdds(document.getElementById('bt-odds')?.value) || (d.legs.length > 1 ? parlayOdds(d.legs) : '');
+    const p = problem(d, stake, odds);
+    if (p) return err(p);
+    store1(d, stake, odds);
+    const fromBatch = d.batchId;
     draft = null; scanMsg = '';
+    if (fromBatch) { batch = batch.filter((x) => x.id !== fromBatch); if (batch.length) { location.hash = '#/bets/batch'; return; } }
     location.hash = '#/bets/open';
+  }
+
+  /* ---------- several screenshots at once ---------- */
+  let batch = [], batchMsg = '';
+  const readyOdds = (d) => d.odds || (d.legs.length > 1 ? parlayOdds(d.legs) : d.legs[0]?.odds) || '';
+  async function readMany(srcs) {
+    batch = [];
+    batchMsg = `Reading ${srcs.length} screenshots…`;
+    if (location.hash !== '#/bets/batch') location.hash = '#/bets/batch'; else rerender();
+    for (const [i, src] of srcs.entries()) {
+      batchMsg = `Reading screenshot ${i + 1} of ${srcs.length}…`;
+      drawBatch();
+      try {
+        const { parsed, text } = await parseImage(src);
+        const d = { ...blankBet(), id: null, batchId: uid(), ocr: text.trim() };
+        if (parsed.legs.length) { d.legs = parsed.legs; await Promise.all(d.legs.map(async (l) => { if (!games[l.sport]) games[l.sport] = await gameList(l.sport).catch(() => []); })); }
+        d.stake = parsed.stake || ''; d.odds = parsed.odds || ''; if (parsed.book) d.book = parsed.book;
+        batch.push({ id: d.batchId, d, found: parsed.legs.length > 0 });
+      } catch (e) {
+        batch.push({ id: uid(), d: { ...blankBet(), batchId: null }, found: false, err: e.message });
+      }
+      drawBatch();
+    }
+    batchMsg = '';
+    drawBatch();
+  }
+  function drawBatch() {
+    const el = document.getElementById('bt-batch');
+    if (el) el.innerHTML = batchHtml();
+  }
+  function batchHtml() {
+    const items = batch.map((x) => {
+      const d = x.d, odds = readyOdds(d), p = x.found ? problem(d, +d.stake, odds) : 'Couldn\'t find a bet in this screenshot.';
+      return `<div class="card bt-bi ${p ? 'todo' : 'ok'}"><div class="bt-l1"><b>${x.found ? esc(d.legs.length > 1 ? `${d.legs.length}-leg parlay` : legText(d.legs[0])) : 'Screenshot'}</b> ${odds ? `<span class="small">${fmtOdds(odds)}</span>` : ''}</div>
+        ${x.found && d.legs.length > 1 ? `<div class="small">${d.legs.map((l) => esc(legText(l))).join(' · ')}</div>` : ''}
+        <div class="small">${d.stake ? `Stake ${money(+d.stake)}` : 'No stake read'}${p ? ` · <span class="inj">${esc(p)}</span>` : ' · Ready'}</div>
+        <div class="bt-acts">${x.found ? `<button type="button" class="ghost" data-bt-batch="edit:${esc(x.id)}">${p ? 'Fix and save' : 'Edit'}</button>` : ''}${!p ? `<button type="button" data-bt-batch="save:${esc(x.id)}">Save</button>` : ''}<button type="button" class="ghost" data-bt-batch="drop:${esc(x.id)}">Skip</button></div></div>`;
+    }).join('');
+    const ready = batch.filter((x) => x.found && !problem(x.d, +x.d.stake, readyOdds(x.d)));
+    return `${batchMsg ? `<p class="note">${esc(batchMsg)}</p>` : ''}${items || (batchMsg ? '' : '<div class="empty">Nothing left to review.</div>')}
+      ${ready.length > 1 && !batchMsg ? `<button type="button" data-bt-batch="all">Save all ${ready.length} ready bets</button>` : ''}`;
+  }
+  function batchView() {
+    return `<p class="crumbs"><a href="#/bets">‹ Bets</a></p><div class="band"><div><h1>Review bets</h1><p class="sub">Bets read from your screenshots. Check each one before saving.</p></div></div>
+      <div id="bt-batch">${batchHtml()}</div>`;
+  }
+  function batchAction(act, id) {
+    const x = batch.find((y) => y.id === id);
+    if (act === 'all') {
+      for (const y of [...batch]) if (y.found && !problem(y.d, +y.d.stake, readyOdds(y.d))) { store1(y.d, +y.d.stake, readyOdds(y.d)); batch = batch.filter((z) => z !== y); }
+    } else if (act === 'save' && x) { store1(x.d, +x.d.stake, readyOdds(x.d)); batch = batch.filter((z) => z !== x); }
+    else if (act === 'drop' && x) batch = batch.filter((z) => z !== x);
+    else if (act === 'edit' && x) { draft = x.d; scanMsg = ''; location.hash = '#/bets/new'; return; }
+    if (!batch.length) { location.hash = '#/bets/open'; return; }
+    drawBatch();
   }
 
   /* ---------- reading a screenshot ---------- */
@@ -588,19 +630,23 @@ window.Bets = (() => {
     return c.toDataURL('image/png');
   }
   function setScan(m) { scanMsg = m; const el = document.getElementById('bt-scan-msg'); if (el) el.textContent = m; }
+  async function parseImage(src) {
+    if (typeof WebAssembly !== 'object') throw new Error('This phone can\'t read screenshots. Enter the bet by hand.');
+    let text = await ocr(src);
+    // Shared bets put the parlay's odds in a colored banner the full read can skip: read it alone.
+    if (!/(parlay|\bleg|same\s*game|sgp)[^\n]*[+\-−–]\d{3,5}/i.test(text)) {
+      const top = await ocr(src, 'top').catch(() => '');
+      if (/(parlay|\bleg|same\s*game|sgp)/i.test(top) && ODDS_RE.test(` ${top} `)) text = top.trim() + '\n' + text;
+    }
+    setScan('Matching teams and games…');
+    return { parsed: await parseSlip(text), text };
+  }
   async function readImage(src) {
     if (!draft) draft = blankBet();
     try {
       if (typeof WebAssembly !== 'object') throw new Error('This phone can\'t read screenshots. Enter the bet by hand.');
       setScan('Getting the screenshot reader ready…');
-      let text = await ocr(src);
-      // Shared bets put the parlay's odds in a colored banner the full read can skip: read it alone.
-      if (!/(parlay|\bleg|same\s*game|sgp)[^\n]*[+\-−–]\d{3,5}/i.test(text)) {
-        const top = await ocr(src, 'top').catch(() => '');
-        if (/(parlay|\bleg|same\s*game|sgp)/i.test(top) && ODDS_RE.test(` ${top} `)) text = top.trim() + '\n' + text;
-      }
-      setScan('Matching teams and games…');
-      const parsed = await parseSlip(text);
+      const { parsed, text } = await parseImage(src);
       draft.ocr = text.trim();
       if (parsed.legs.length) {
         draft.legs = parsed.legs;
@@ -831,6 +877,8 @@ window.Bets = (() => {
   function onClick(e) {
     const t = e.target;
     if (t.closest('[data-bt-paste]')) { pasteImage(); return true; }
+    const bb = t.closest('[data-bt-batch]');
+    if (bb) { const [act, id] = bb.dataset.btBatch.split(':'); batchAction(act, id); return true; }
     const legBtn = t.closest('[data-bt-leg]');
     if (legBtn) {
       const [bid, lid, res] = legBtn.dataset.btLeg.split(':');
@@ -870,10 +918,10 @@ window.Bets = (() => {
   document.addEventListener('change', (e) => {
     const t = e.target;
     if (t.id === 'bt-file' && t.files?.[0]) {
-      const r = new FileReader();
-      r.onload = () => readImage(r.result);
-      r.readAsDataURL(t.files[0]);
+      const files = [...t.files];
       t.value = '';
+      Promise.all(files.map((f) => new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); })))
+        .then((srcs) => (srcs.length > 1 ? readMany(srcs) : readImage(srcs[0])));
       return;
     }
     if (t.closest('#bt-form') && (t.dataset.bf || t.dataset.bm)) onFieldChange(t);
@@ -896,7 +944,12 @@ window.Bets = (() => {
   function init(opts) {
     rerender = opts.route;
     syncNative();
-    if (location.hash === '#/bets/scan') sharedImage = native?.takeSharedImage?.() || null; // opened by Share → Gridiron Desk
+    if (location.hash === '#/bets/scan') { // opened by Share → Gridiron Desk
+      let imgs = [];
+      try { imgs = native?.takeSharedImages ? JSON.parse(native.takeSharedImages()) : []; } catch {}
+      if (imgs.length > 1) setTimeout(() => readMany(imgs), 0);
+      else sharedImage = imgs[0] || native?.takeSharedImage?.() || null;
+    }
   }
   // Android: a screenshot shared to the app.
   // Pasting (Ctrl+V, or Paste from the keyboard) an image anywhere on the bet form.
@@ -911,7 +964,10 @@ window.Bets = (() => {
   });
   // Android: a screenshot picked in "Read a screenshot" or shared to the app (Share → Gridiron Desk).
   window.addEventListener('gd-shared-image', () => {
-    const img = native?.takeSharedImage?.();
+    let imgs = [];
+    try { imgs = native?.takeSharedImages ? JSON.parse(native.takeSharedImages()) : []; } catch {}
+    if (imgs.length > 1) { readMany(imgs); return; }
+    const img = imgs[0] || native?.takeSharedImage?.();
     if (!img) return;
     if (document.getElementById('bt-form')) readImage(img);
     else { sharedImage = img; if (location.hash === '#/bets/scan') rerender(); else location.hash = '#/bets/scan'; }
