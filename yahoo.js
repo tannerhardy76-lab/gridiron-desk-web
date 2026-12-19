@@ -17,7 +17,9 @@ window.Yahoo = (() => {
   const fmt = (n) => (Math.round((+n || 0) * 100) / 100).toFixed(2);
   const ord = (n) => { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
 
-  const worker = () => (store.get('yahoo-worker') || '').replace(/\/+$/, '');
+  // The app's own Yahoo helper (the owner's Cloudflare Worker). Settings can point at a different one.
+  const DEFAULT_WORKER = 'https://gridiron-yahoo.tannerhardy76.workers.dev';
+  const worker = () => (store.get('yahoo-worker') || DEFAULT_WORKER).replace(/\/+$/, '');
   const tokens = () => store.get('yahoo-auth');
   const signedIn = () => !!(worker() && tokens()?.rt);
   // Leagues found at sign-in: [{key, sport, season, name, teams, myTeam, scoring}]
@@ -246,22 +248,26 @@ window.Yahoo = (() => {
     const rows = ls.map((l) => `<div class="fav espn-row"><span class="yahoo-badge">Y!</span>
       <div class="fav-n"><a class="tlink" href="#/yahoo/${esc(l.key)}/matchups"><b>${esc(l.name)}</b></a><div class="small">${GAME_NAME[l.sport]} · ${esc(l.season)} · ${l.teams} teams</div></div></div>`).join('');
     return `<section class="set"><h2>Yahoo leagues</h2>
-      <p class="small">Yahoo only shares leagues after you sign in, through your own Yahoo helper (a free Cloudflare Worker; setup steps are in <b>yahoo-worker/README.md</b> in the app's GitHub repo). Paste its address once, then sign in.</p>
-      <form id="yahoo-form" class="row"><input id="yahoo-worker" type="url" placeholder="https://gridiron-yahoo.<you>.workers.dev" value="${esc(w)}" autocomplete="off" required><button type="submit">Save</button></form>
+      <p class="small">Sign in with your Yahoo account to see your Yahoo football, basketball and baseball leagues here.</p>
       ${w ? (signedIn()
         ? `<div class="favs">${rows || `<p class="small">${ui.busy ? 'Signed in. Finding your leagues…' : 'You\'re signed in, but Yahoo lists no football, basketball or baseball leagues for you this season.'}</p>`}</div>
            <div class="row"><button type="button" class="ghost" data-yahoo-reload>${ui.busy ? 'Checking…' : 'Find my leagues again'}</button><button type="button" class="ghost" data-yahoo-out>Sign out of Yahoo</button></div>`
         : `<button type="button" data-yahoo-in>Sign in with Yahoo</button>`) : ''}
       <p class="err" role="alert">${esc(ui.err)}</p>
+      <details class="espn-private"><summary>Use a different Yahoo helper</summary>
+        <p class="small">Only if you run your own Yahoo helper (a Cloudflare Worker; see <b>yahoo-worker/README.md</b> in the app's GitHub repo). Leave it empty to use the app's own.</p>
+        <form id="yahoo-form" class="row"><input id="yahoo-worker" type="url" placeholder="${esc(DEFAULT_WORKER)}" value="${esc(store.get('yahoo-worker') || '')}" autocomplete="off"><button type="submit">Save</button></form>
+      </details>
     </section>`;
   }
 
   function saveWorker(value, rerender) {
     let v = String(value || '').trim();
-    if (v && !/^https?:\/\//.test(v)) v = 'https://' + v;
+    if (!v) v = DEFAULT_WORKER;
+    if (!/^https?:\/\//.test(v)) v = 'https://' + v;
     try { const u = new URL(v); v = u.origin; ui.err = ''; } catch { ui.err = 'That isn\'t a web address.'; return rerender(); }
     if (v !== worker()) { store.set('yahoo-auth', null); store.set('yahoo-leagues', null); }
-    store.set('yahoo-worker', v);
+    store.set('yahoo-worker', v === DEFAULT_WORKER ? null : v);
     cache.clear();
     rerender();
   }
