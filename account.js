@@ -4,7 +4,7 @@
  * Not saved: ESPN cookies and Yahoo sign-ins, which are logins and stay on each device. */
 window.Account = (() => {
   const CFG = window.GD_FIREBASE && window.GD_FIREBASE.apiKey && window.GD_FIREBASE.projectId ? window.GD_FIREBASE : null;
-  const SYNC = ['user', 'favs', 'theme', 'espn', 'yahoo-worker'];
+  const SYNC = ['user', 'favs', 'theme', 'espn', 'yahoo-worker', 'bets'];
   const AUTH = 'https://identitytoolkit.googleapis.com/v1/accounts:';
   const TOKEN = 'https://securetoken.googleapis.com/v1/token';
   const esc = (s) =>
@@ -155,7 +155,7 @@ window.Account = (() => {
     if (signedIn()) {
       return `<section class="set"><h2>Your account</h2>
         <p>Signed in as <b>${esc(s.email)}</b>.</p>
-        <p class="small">Your Sleeper account, favorite teams, colors, ESPN leagues and Yahoo helper are saved to your account and come back on any phone you sign in on. ESPN cookies and Yahoo sign-ins stay on each device.${at ? ` Last saved ${esc(new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}.` : ''}</p>
+        <p class="small">Your Sleeper account, favorite teams, colors, bets, ESPN leagues and Yahoo helper are saved to your account and come back on any phone you sign in on. ESPN cookies and Yahoo sign-ins stay on each device.${at ? ` Last saved ${esc(new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}.` : ''}</p>
         <div class="row"><button type="button" class="ghost" data-cloud-out>Sign out</button><button type="button" class="ghost" data-cloud-delete>Delete account</button></div>
         ${msgs}</section>`;
     }

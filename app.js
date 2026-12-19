@@ -244,7 +244,7 @@
 
   /* ---------- views ---------- */
   let token = 0;
-  const areaOf = (p0) => (!p0 ? 'start' : p0 === 'scores' || p0 === 'game' || p0 === 'team' ? 'scores' : p0 === 'settings' ? 'settings' : 'fantasy');
+  const areaOf = (p0) => (!p0 ? 'start' : p0 === 'scores' || p0 === 'game' || p0 === 'team' ? 'scores' : p0 === 'settings' ? 'settings' : p0 === 'bets' ? 'bets' : 'fantasy');
   async function route() {
     const my = ++token;
     if (location.hash.startsWith('#/yahoo-auth')) { await Yahoo.finishSignIn(location.hash.split('?')[1], route); return; }
@@ -271,6 +271,7 @@
     try {
       let html;
       if (area === 'start') html = startView();
+      else if (area === 'bets') html = await Bets.view(parts[1], parts[2], parts[3]);
       else if (area === 'settings') html = await settingsView();
       else if (parts[0] === 'scores') html = await Scores.list(parts[1], parts[2]);
       else if (parts[0] === 'game') html = await Scores.game(parts[1], parts[2], parts[3]);
@@ -294,6 +295,7 @@
       if (my !== token) return;
       view.innerHTML = html;
       view.dataset.route = location.hash;
+      if (area === 'bets') Bets.afterRender();
       open.forEach((id) => { const d = document.getElementById(id); if (d) d.open = true; });
       if (firstPaint) {
         window.scrollTo(0, 0);
@@ -311,6 +313,7 @@
   function startView() {
     return `<div class="start">
       <a class="door" href="#/fantasy"><span class="door-k">Fantasy</span><span class="door-d">Your Sleeper football and basketball leagues: live matchups, standings, rosters, waivers and player stats.</span></a>
+      <a class="door bets" href="#/bets"><span class="door-k">Bets</span><span class="door-d">Track the bets you placed on FanDuel or anywhere else: live status, automatic settling, and your profit and record.</span></a>
       <a class="door alt" href="#/scores/${Scores.lastSport()}"><span class="door-k">Scores</span><span class="door-d">Live games and box scores for the NFL, college football, NBA, college basketball, NHL, MLB, MLS and the Premier League.</span></a>
     </div>
     ${APP_VERSION ? `<p class="small">To add the Live scores widget, long-press your home screen, tap Widgets, then find Gridiron Desk. App version ${esc(APP_VERSION)}.</p>` : ''}`;
@@ -1101,6 +1104,7 @@
   });
 
   document.addEventListener('click', (e) => {
+    if (Bets.onClick(e)) return;
     const pe = e.target.closest('[data-pid]');
     if (pe) { e.preventDefault(); openPlayer(pe.dataset.pid); return; }
     // Sport tabs, day arrows and game tabs replace the history entry, so Back leaves the scores instead of replaying every flip.
@@ -1147,6 +1151,12 @@
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && Scores.state.live && /^#\/(scores|game|team)/.test(location.hash)) route();
   });
+  // Open bets: refresh every 15 seconds while one of their games is live (not while a bet form is open).
+  setInterval(() => {
+    if (document.hidden || !Bets.state.live || !/^#\/bets(\/(open|settled|stats))?$/.test(location.hash)) return;
+    if (document.querySelector('#view details[open]')) return; // don't close a menu the user opened
+    route();
+  }, 15_000);
 
   /* ---------- boot ---------- */
   // Bare #/scores goes to the last sport you looked at.
@@ -1154,6 +1164,7 @@
   window.addEventListener('hashchange', () => {
     if (/^#\/scores\/?$/.test(location.hash)) location.replace(`#/scores/${Scores.lastSport()}`);
   });
+  Bets.init({ route });
   route();
   Account.start();
 }

@@ -363,6 +363,7 @@ window.Scores = (() => {
         ${big(away, home)}${score}${big(home, away)}
       </section>
       ${sit.text || lastPlay ? `<div class="gh-sit">${sit.text ? `<b>${esc(sit.text)}</b>` : ''}${lastPlay ? `<span>${sit.text ? 'Last play: ' : ''}${esc(lastPlay)}</span>` : ''}</div>` : ''}
+      ${window.Bets ? Bets.forGame(sp.key, id) : ''}
       ${winProb(d, s, away, home)}
       ${lineScore(sp, c, away, home)}
       ${TABS.length > 1 ? `<nav class="tabs">${TABS.map(([k, v]) => `<a href="#/game/${sp.key}/${esc(id)}/${k}" data-replace class="${k === tab ? 'on' : ''}">${v}</a>`).join('')}</nav>` : ''}
