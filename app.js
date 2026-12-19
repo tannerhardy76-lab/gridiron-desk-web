@@ -123,7 +123,8 @@
   // Fantasy sport: Sleeper football ('nfl') or basketball ('nba'). S.nfl holds that sport's Sleeper state.
   // Baseball has no Sleeper leagues: it's there for ESPN baseball leagues only.
   const SPORT_NAME = { nfl: 'football', nba: 'basketball', mlb: 'baseball' };
-  const sportsShown = () => Object.keys(SPORT_NAME).filter((k) => k !== 'mlb' || ESPN.has('mlb') || S.sport === 'mlb');
+  const other = (k) => ESPN.has(k) || Yahoo.has(k);
+  const sportsShown = () => Object.keys(SPORT_NAME).filter((k) => k !== 'mlb' || other('mlb') || S.sport === 'mlb');
   const S = { sport: ['nba', 'mlb'].includes(store.get('fsport')) ? store.get('fsport') : 'nfl', user: null, nfl: null, season: null, leagues: [], week: {}, showFailed: false, posFilter: 'ALL', injOnly: false };
   const isMine = (r) => !!S.user && (r.owner_id === S.user.user_id || (r.co_owners || []).includes(S.user.user_id));
   const rec = (r) => {
@@ -246,6 +247,7 @@
   const areaOf = (p0) => (!p0 ? 'start' : p0 === 'scores' || p0 === 'game' || p0 === 'team' ? 'scores' : p0 === 'settings' ? 'settings' : 'fantasy');
   async function route() {
     const my = ++token;
+    if (location.hash.startsWith('#/yahoo-auth')) { await Yahoo.finishSignIn(location.hash.split('?')[1], route); return; }
     const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
     const area = areaOf(parts[0]);
     document.body.dataset.area = area;
@@ -259,7 +261,7 @@
       if (!fantasyReady && store.get('user')) view.innerHTML = '';
       await ensureFantasy();
       if (my !== token) return;
-      if (!S.user && !ESPN.has(S.sport) && parts[0] !== 'espn' && S.sport !== 'mlb') {
+      if (!S.user && !other(S.sport) && parts[0] !== 'espn' && parts[0] !== 'yahoo' && S.sport !== 'mlb') {
         view.innerHTML = connectView();
         view.dataset.route = location.hash;
         return;
@@ -274,6 +276,7 @@
       else if (parts[0] === 'game') html = await Scores.game(parts[1], parts[2], parts[3]);
       else if (parts[0] === 'team') html = await Scores.team(parts[1], parts[2], parts[3]);
       else if (parts[0] === 'espn' && parts[1]) html = await ESPN.leagueView(parts[1], parts[2] || 'matchups', parts[3]);
+      else if (parts[0] === 'yahoo' && parts[1]) html = await Yahoo.leagueView(parts[1], parts[2] || 'matchups', parts[3]);
       else if (area === 'fantasy' && (!S.user || S.sport === 'mlb') && !['players', 'compare'].includes(parts[0])) html = await espnHome();
       else if (area === 'fantasy' && S.sport === 'mlb') html = `<div class="empty">Players and Compare use Sleeper, which has no baseball. Switch to Football or Basketball for them.</div>`;
       else if (area === 'fantasy' && !S.user) html = connectView();
@@ -418,6 +421,7 @@
     return `<div class="band"><div><h1>Settings</h1></div></div>
       <section class="set"><h2>Sleeper account</h2>${acct}</section>
       ${ESPN.settingsSection()}
+      ${Yahoo.settingsSection()}
 
       <section class="set"><h2>Favorite teams</h2>
         <p class="small">Games with your teams are pinned to the top of each scoreboard.${native ? ' Turn on alerts to get a notification when a game starts, every time either team scores, and at the final, then pick which of those you want for each team.' : ' Score alerts work in the Android app.'}</p>
@@ -472,18 +476,19 @@
   }
 
   /* This week, every league. */
-  // ESPN leagues only (no Sleeper account, or baseball).
+  // ESPN and Yahoo leagues only (no Sleeper account, or baseball).
+  const otherCards = async (k) => (await Promise.all([ESPN.cards(k), Yahoo.cards(k)])).join('');
   async function espnHome() {
-    const cards = await ESPN.cards(S.sport);
-    if (!cards) return `<div class="band"><div><h1>No ${esc(SPORT_NAME[S.sport])} leagues</h1><p class="sub">Add an ESPN league in Settings${S.sport === 'mlb' ? '' : ', or your Sleeper username'}.</p></div></div>
+    const cards = await otherCards(S.sport);
+    if (!cards) return `<div class="band"><div><h1>No ${esc(SPORT_NAME[S.sport])} leagues</h1><p class="sub">Add an ESPN or Yahoo league in Settings${S.sport === 'mlb' ? '' : ', or your Sleeper username'}.</p></div></div>
       <div class="card connect"><a class="btn" href="#/settings">Open Settings</a></div>`;
-    return `<div class="band"><div><h1>Your ESPN ${esc(SPORT_NAME[S.sport])} leagues</h1><p class="sub">Live matchups, standings and rosters.</p></div>
+    return `<div class="band"><div><h1>Your ${esc(SPORT_NAME[S.sport])} leagues</h1><p class="sub">Live matchups, standings and rosters from ESPN and Yahoo.</p></div>
       <div class="tools"><button class="ghost" type="button" data-act="refresh">Refresh</button></div></div><div class="grid">${cards}</div>`;
   }
 
   async function homeView() {
-    const espnCards = await ESPN.cards(S.sport);
-    const espnBlock = espnCards ? `<h2 style="margin:28px 0 12px">ESPN leagues</h2><div class="grid">${espnCards}</div>` : '';
+    const espnCards = await otherCards(S.sport);
+    const espnBlock = espnCards ? `<h2 style="margin:28px 0 12px">ESPN and Yahoo leagues</h2><div class="grid">${espnCards}</div>` : '';
     if (!S.leagues.length && espnCards) return espnHome();
     if (!S.leagues.length) {
       return `<div class="band"><div><h1>No leagues in ${esc(S.season)}</h1><p class="sub">${esc(S.user.display_name)} isn't in any Sleeper ${S.sport === 'nba' ? 'NBA' : 'NFL'} leagues for this season. Try another season from the menu above.</p></div></div>`;
@@ -1041,6 +1046,7 @@
   /* ---------- events ---------- */
   document.addEventListener('submit', async (e) => {
     if (e.target.id === 'espn-form') { e.preventDefault(); await ESPN.addLeague($('#espn-id').value, route); return; }
+    if (e.target.id === 'yahoo-form') { e.preventDefault(); Yahoo.saveWorker($('#yahoo-worker').value, route); return; }
     if (e.target.id !== 'acct-form') return;
     e.preventDefault();
     const btn = e.target.querySelector('button[type=submit]');
@@ -1072,7 +1078,7 @@
 
   document.addEventListener('change', async (e) => {
     const t = e.target;
-    if (ESPN.onChange(t)) return;
+    if (ESPN.onChange(t) || Yahoo.onChange(t)) return;
     if (t.id === 'fav-sport') { settingsState.addSport = t.value; route(); }
     if (t.dataset.cmp != null) {
       const id = Object.keys(PLAYERS).find((k) => PLAYERS[k].on && cmpLabel(k) === t.value);
@@ -1099,7 +1105,7 @@
     const rep = e.target.closest('a[data-replace]');
     if (rep) { e.preventDefault(); location.replace(rep.getAttribute('href')); return; }
     if (Scores.onClick(e)) { route(); return; }
-    if (ESPN.onClick(e, route)) return;
+    if (ESPN.onClick(e, route) || Yahoo.onClick(e, route)) return;
     const b = e.target.closest('button');
     if (!b) return;
     if (settingsClick(b)) return;
@@ -1107,7 +1113,7 @@
     else if (b.id === 'logout') {
       store.del('user'); S.user = null; S.leagues = []; fantasyReady = null; settingsState.editing = false;
       renderHeader(); route();
-    } else if (b.dataset.act === 'refresh' || b.dataset.act === 'retry') { mem.clear(); Scores.clear(); ESPN.clear(); route(); }
+    } else if (b.dataset.act === 'refresh' || b.dataset.act === 'retry') { mem.clear(); Scores.clear(); ESPN.clear(); Yahoo.clear(); route(); }
     else if (b.dataset.act === 'failed') { S.showFailed = !S.showFailed; route(); }
     else if (b.dataset.act === 'inj') { S.injOnly = !S.injOnly; route(); }
     else if (b.dataset.pos) { S.posFilter = b.dataset.pos; route(); }
@@ -1123,9 +1129,9 @@
 
   // Live scores: quietly refresh matchup views every minute while the tab is visible.
   setInterval(() => {
-    if (document.hidden || (!S.user && !ESPN.has(S.sport))) return;
+    if (document.hidden || (!S.user && !other(S.sport))) return;
     const h = location.hash;
-    if (h === '#/fantasy' || h.includes('/matchups')) { ESPN.clear(); route(); }
+    if (h === '#/fantasy' || h.includes('/matchups')) { ESPN.clear(); Yahoo.clear(); route(); }
   }, 60_000);
 
   // The Android app fires this after a permission prompt or a trip to Settings, so alert banners stay current.

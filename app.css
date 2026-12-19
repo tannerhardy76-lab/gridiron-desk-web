@@ -424,3 +424,8 @@ details.mu .side .small { display: block; }
 .espn-private input { width: 100%; }
 #espn-form input { flex: 1; min-width: 0; }
 details.mu { display: block; margin-bottom: 12px; }
+.yahoo-badge { display: inline-grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 10px; background: #6001d2; color: #fff; font: 800 15px/1 Inter, sans-serif; }
+.yahoo-badge.big { width: 56px; height: 56px; font-size: 18px; }
+.espn-row .yahoo-badge { width: 34px; height: 34px; font-size: 12px; }
+.card.mu.mine { outline: 2px solid var(--accent, #0b5e34); }
+tr.bench td { opacity: .7; }
