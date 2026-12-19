@@ -58,6 +58,7 @@ window.Scores = (() => {
     let st = {};
     try { st = JSON.parse(native.status()); } catch {}
     if (st.notify === false) return `<div class="note bad">Score alerts can't pop up: notifications are off for Gridiron Desk. <button type="button" data-native="notify">Turn on notifications</button></div>`;
+    if (st.battery === false) return `<div class="note">Android's battery saving can hold back score alerts until you open the app. Let Gridiron Desk check scores in the background. <button type="button" data-native="battery">Allow</button></div>`;
     if (st.exact === false) return `<div class="note">While your phone is asleep, Android may hold score alerts for up to 10 minutes. Allow "Alarms &amp; reminders" to get them within about a minute. <button type="button" class="ghost" data-native="alarm">Allow</button></div>`;
     return '';
   }
@@ -657,6 +658,7 @@ window.Scores = (() => {
     const nb = e.target.closest('[data-native]');
     if (nb && native) {
       if (nb.dataset.native === 'notify') native.openNotificationSettings();
+      else if (nb.dataset.native === 'battery') native.openBatterySettings?.();
       else native.openAlarmSettings();
       return false;
     }
