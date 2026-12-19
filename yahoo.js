@@ -91,7 +91,10 @@ window.Yahoo = (() => {
   /* ---------- signing in ---------- */
   function signIn() {
     const back = location.origin + location.pathname + location.search;
-    location.href = `${worker()}/login?return=${encodeURIComponent(back)}`;
+    const url = `${worker()}/login?return=${encodeURIComponent(back)}`;
+    // In the Android app, sign in on its own screen (with a Back button), which hands the result back.
+    if (window.GDNative?.yahooSignIn) window.GDNative.yahooSignIn(url);
+    else location.href = url;
   }
   // Called by the app for #/yahoo-auth?…; saves the tokens, drops them from the address, and finds the leagues.
   async function finishSignIn(query, rerender) {
