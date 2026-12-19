@@ -629,7 +629,8 @@ window.Scores = (() => {
         const row = a.didNotPlay || !(a.stats || []).length
           ? `<td colspan="${g.labels.length}" class="small">${esc(a.reason || 'Did not play')}</td>`
           : a.stats.map((v) => `<td class="n">${esc(v)}</td>`).join('');
-        return `<tr class="${a.starter ? 'st' : ''}"><td class="pn">${athLink(sp, ath, esc(ath.shortName || ath.displayName))}${pos ? ` <span class="small">${esc(pos)}</span>` : ''}</td>${row}</tr>`;
+        const bet = window.Bets ? Bets.myPick(sp.key, id, ath) : '';
+        return `<tr class="${a.starter ? 'st' : ''}${bet ? ' bt-mine' : ''}"><td class="pn">${bet ? `<span class="bt-dot" title="${esc(bet)}" aria-label="Your bet: ${esc(bet)}">🎯</span> ` : ''}${athLink(sp, ath, esc(ath.shortName || ath.displayName))}${pos ? ` <span class="small">${esc(pos)}</span>` : ''}</td>${row}</tr>`;
       }).join('');
       const tot = (g.totals || []).length ? `<tr class="tot"><td>Team</td>${g.totals.map((v) => `<td class="n">${esc(v)}</td>`).join('')}</tr>` : '';
       return `${title ? `<h3 class="gs-h3">${esc(title)}</h3>` : ''}<div class="scroll"><table class="box"><thead><tr><th>Player</th>${g.labels.map((l) => `<th class="n">${esc(l)}</th>`).join('')}</tr></thead><tbody>${players}${tot}</tbody></table></div>`;

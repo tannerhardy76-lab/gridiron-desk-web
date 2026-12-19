@@ -64,6 +64,19 @@ window.Account = (() => {
     }
   }
 
+  // Any Firestore document or collection (used by Friends). path like 'profiles/<uid>'. Returns null for a missing
+  // document; throws an Error with .status for anything else that fails.
+  async function fs(path, method = 'GET', body, query = '') {
+    for (let i = 0; i < 2; i++) {
+      const r = await fetch(`https://firestore.googleapis.com/v1/projects/${CFG.projectId}/databases/(default)/documents/${path}${query}`,
+        { method, headers: { Authorization: `Bearer ${await idToken(i > 0)}`, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+      if (r.status === 401 && !i) continue;
+      if (r.status === 404 && (method === 'GET' || method === 'DELETE')) return null;
+      if (!r.ok) { const e = new Error(`Couldn't reach Gridiron Desk's servers (${r.status}).`); e.status = r.status; throw e; }
+      return method === 'DELETE' ? null : r.json();
+    }
+  }
+
   /* ---------- syncing ---------- */
   let applying = false, timer = null, lastPull = 0;
   const snapshot = () => Object.fromEntries(SYNC.map((k) => [k, ls.getItem('gd:' + k)]));
@@ -139,6 +152,7 @@ window.Account = (() => {
     if (!confirm('Delete your Gridiron Desk account and the settings saved to it? Settings on this device stay.')) return;
     ui.err = '';
     try {
+      await window.Friends?.cleanup?.().catch?.(() => {});
       await db('DELETE');
       await call(`${AUTH}delete?key=${CFG.apiKey}`, { idToken: await idToken(true) });
       write('acct', null); write('acct-at', null); ui.note = 'Your account and its saved settings were deleted.';
@@ -185,5 +199,5 @@ window.Account = (() => {
     return false;
   }
 
-  return { enabled: !!CFG, signedIn, start, settingsSection, onSubmit, onClick, push, pull };
+  return { enabled: !!CFG, signedIn, uid: () => session()?.uid || null, fs, start, settingsSection, onSubmit, onClick, push, pull };
 })();

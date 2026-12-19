@@ -17,6 +17,7 @@ window.Bets = (() => {
   function save(list) {
     try { localStorage.setItem('gd:bets', JSON.stringify(list)); } catch {}
     syncNative(list);
+    window.dispatchEvent(new Event('gd-bets-changed')); // Friends shares the new list
   }
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   // The Android app watches open bets' games for alerts when a bet wins, loses or flips late.
@@ -345,7 +346,9 @@ window.Bets = (() => {
       ${legs}
       <div class="bt-foot">${tail}<details class="bt-more"><summary class="small">More</summary>
         <div class="row">${b.status === 'open' ? `<button type="button" class="ghost" data-bt-cashout="${esc(b.id)}">Cashed out…</button><button type="button" class="ghost" data-bt-status="${esc(b.id)}:void">Void</button>` : `<button type="button" class="ghost" data-bt-status="${esc(b.id)}:open">Reopen</button>`}
-        <a class="btn ghost" href="#/bets/edit/${esc(b.id)}">Edit</a><button type="button" class="ghost" data-bt-delete="${esc(b.id)}">Delete</button></div></details></div>
+        <a class="btn ghost" href="#/bets/edit/${esc(b.id)}">Edit</a><button type="button" class="ghost" data-bt-delete="${esc(b.id)}">Delete</button>
+        ${window.Friends?.active?.() ? `<button type="button" class="ghost" data-fr-send="${esc(b.id)}">Send to a friend</button><button type="button" class="ghost" data-bt-private="${esc(b.id)}">${b.private ? 'Show to friends' : 'Hide from friends'}</button>` : ''}</div></details></div>
+      ${b.private && window.Friends?.active?.() ? '<p class="small">Hidden from friends.</p>' : ''}
     </div>`;
   }
   const when = (iso) => {
@@ -945,7 +948,7 @@ window.Bets = (() => {
           const badge = res ? `<span class="bt-badge ${res}">${res === 'won' ? 'Won' : res === 'lost' ? 'Lost' : 'Push'}</span>`
             : !e || e.state === 'pre' ? '' : `<span class="bt-badge ${e.standing === 'win' ? 'win' : e.standing === 'lose' && !notYet ? 'lose' : ''}">${e.standing === 'win' ? 'Winning' : notYet ? 'Not yet' : e.standing === 'lose' ? 'Losing' : 'Live'}</span>`;
           return `<div class="bt-leg"><div class="bt-l1"><b>${esc(legText(l))}</b>${l.odds && b.legs.length > 1 ? ` <span class="small">${fmtOdds(l.odds)}</span>` : ''} ${badge}</div>
-            ${e?.text && !res ? `<span class="small bt-txt">${esc(e.text)}</span>` : ''}${res ? '' : bar(l, e)}</div>`;
+            ${e?.text && !res ? `<span class="small bt-txt">${esc(e.text)}</span>` : e?.state === 'pre' && e.g ? `<span class="small bt-txt">Starts ${esc(when(e.g.date))}</span>` : ''}${res ? '' : bar(l, e)}</div>`;
         }
         const res = l.result;
         const other = l.gameId ? `<a class="small tlink" href="#/game/${esc(l.sport)}/${esc(l.gameId)}">${esc(l.away?.abbr || l.away?.name || '')} @ ${esc(l.home?.abbr || l.home?.name || '')}${l.date && !res ? ` · ${esc(when(l.date))}` : ''}</a>` : '';
@@ -989,6 +992,10 @@ window.Bets = (() => {
       if (v !== '' && v >= 0) { const list = load(), b = list.find((x) => x.id === co.dataset.btCashout); if (b) { b.status = 'cashout'; b.cashout = v; b.settled = Date.now(); save(list); rerender(); } }
       return true;
     }
+    const tl = t.closest('[data-bt-tailbet]');
+    if (tl) { try { tail(JSON.parse(tl.dataset.btTailbet)); } catch {} return true; }
+    const pv = t.closest('[data-bt-private]');
+    if (pv) { const list = load(), b = list.find((x) => x.id === pv.dataset.btPrivate); if (b) { b.private = !b.private; save(list); rerender(); } return true; }
     const del = t.closest('[data-bt-delete]');
     if (del) { if (confirm('Delete this bet?')) { save(load().filter((x) => x.id !== del.dataset.btDelete)); rerender(); } return true; }
     const rg = t.closest('[data-bt-range]');
@@ -1063,5 +1070,84 @@ window.Bets = (() => {
     else { sharedImage = img; if (location.hash === '#/bets/scan') rerender(); else location.hash = '#/bets/scan'; }
   });
 
-  return { init, view, forGame, gameSection, onClick, afterRender, state, legText, evalLeg, settle, profit, parseSlip, _draft: () => draft, readImage, _ocr: ocr };
+  // For the box score: is this player in one of your bets on this game? Returns the pick's text, or ''.
+  function myPick(sportKey, id, ath) {
+    const full = norm(ath?.displayName), short = norm(ath?.shortName);
+    for (const b of load()) {
+      if (b.status !== 'open' && (b.settled || 0) < Date.now() - 3 * 864e5) continue;
+      for (const l of b.legs) {
+        if (l.market !== 'prop' || l.sport !== sportKey || l.gameId !== String(id) || !l.player) continue;
+        const n = norm(l.player);
+        if (n === full) return legText(l);
+        const [first, ...rest] = n.split(' '), last = rest.join(' ');
+        const m = full.split(' ');
+        if (last && m.slice(1).join(' ') === last && m[0]?.[0] === first[0]) return legText(l);
+        if (short && last && short.replace(/^[a-z] /, '') === last && short[0] === first[0]) return legText(l);
+      }
+    }
+    return '';
+  }
+
+  /* ---------- friends ---------- */
+  // What friends see of your bets: picks, odds and results. Never the stake, payout or cash-out amount.
+  function shareable(list = load()) {
+    const since = Date.now() - 60 * 864e5;
+    return list.filter((b) => !b.private && (b.status === 'open' || (b.settled || b.created) > since))
+      .sort((x, y) => (y.settled || y.created) - (x.settled || x.created)).slice(0, 120).map(clean);
+  }
+  // One bet as friends see it (Send to a friend works for hidden bets too: you chose to send it).
+  const shareOne = (id) => { const b = load().find((x) => x.id === id); return b ? clean(b) : null; };
+  function clean(b) {
+    const pick = (t) => t && { abbr: t.abbr || '', name: t.name || '', logo: t.logo || '' };
+    return ({ id: b.id, status: b.status, odds: b.odds, book: b.book || '', created: b.created, settled: b.settled || null, u: unitsOf(b),
+        legs: b.legs.map((l) => ({ id: l.id, sport: l.sport, gameId: l.gameId || '', market: l.market, pick: l.pick, line: l.line, ou: l.ou, stat: l.stat, player: l.player || '', label: l.label || '',
+          odds: l.odds || '', date: l.date || '', result: l.result || null, away: pick(l.away), home: pick(l.home) })) });
+  }
+  // A settled bet's result in units (1 unit staked): from the odds alone, so no amounts are shared.
+  function unitsOf(b) {
+    if (b.status === 'open') return null;
+    if (b.status === 'lost') return -1;
+    if (b.status === 'push' || b.status === 'void') return 0;
+    if (+b.stake > 0) return Math.round((profit(b) / +b.stake) * 100) / 100;
+    return b.status === 'won' ? Math.round(((dec(b.odds) || 1) - 1) * 100) / 100 : 0;
+  }
+  function unitStats(list, since = 0) {
+    const done = list.filter((b) => b.status !== 'open' && b.status !== 'void' && (b.settled || b.created) >= since);
+    const w = done.filter((b) => b.u > 0).length, l = done.filter((b) => b.u < 0).length;
+    return { n: done.length, w, l, p: done.length - w - l, units: Math.round(done.reduce((t, b) => t + (+b.u || 0), 0) * 100) / 100, winPct: w + l ? w / (w + l) : 0, open: list.filter((b) => b.status === 'open').length };
+  }
+  // Live status for someone's bets (a friend's): {betId:legId → evalLeg result}.
+  async function evalBets(list) {
+    const info = {};
+    await Promise.all(list.filter((b) => b.status === 'open').flatMap((b) => b.legs.filter((l) => l.gameId && !l.result).map((l) =>
+      summary(l.sport, l.gameId, 10_000).then((d) => { info[b.id + ':' + l.id] = evalLeg(l, d); }).catch(() => {}))));
+    return info;
+  }
+  // A friend's bet: picks, odds, live status and progress bars, and a button to track the same bet yourself.
+  function friendCard(b, info, who) {
+    const legs = b.legs.map((l) => {
+      const e = info[b.id + ':' + l.id];
+      const res = l.result || e?.result;
+      const notYet = !res && e?.standing === 'lose' && e.state === 'in' && l.market === 'prop' && (YES_NO.has(l.stat) || l.ou !== 'under');
+      const badge = res ? `<span class="bt-badge ${res}">${res === 'won' ? 'Won' : res === 'lost' ? 'Lost' : 'Push'}</span>`
+        : !e || e.state === 'pre' ? '' : `<span class="bt-badge ${e.standing === 'win' ? 'win' : e.standing === 'lose' && !notYet ? 'lose' : ''}">${e.standing === 'win' ? 'Winning' : notYet ? 'Not yet' : e.standing === 'lose' ? 'Losing' : 'Live'}</span>`;
+      const g = e?.g;
+      const game = l.gameId ? `<a class="small tlink" href="#/game/${esc(l.sport)}/${esc(l.gameId)}">${esc(l.away?.abbr || l.away?.name || '')} ${g && g.state !== 'pre' ? g.a : ''} @ ${esc(l.home?.abbr || l.home?.name || '')} ${g && g.state !== 'pre' ? g.h : ''}${(() => { const w = g ? (g.state === 'pre' ? when(g.date) : g.detail) : when(l.date); return w ? ` · ${esc(w)}` : ''; })()}</a>` : '';
+      return `<div class="bt-leg"><div class="bt-l1"><b>${esc(legText(l))}</b>${l.odds && b.legs.length > 1 ? ` <span class="small">${fmtOdds(l.odds)}</span>` : ''} ${badge}</div>
+        ${game}${e?.text && !res ? ` <span class="small bt-txt">· ${esc(e.text)}</span>` : ''}${res ? '' : bar(l, e)}</div>`;
+    }).join('');
+    const st = b.status === 'open' ? '' : `<span class="bt-badge ${b.status}">${{ won: 'Won', lost: 'Lost', push: 'Push', void: 'Void', cashout: 'Cashed out' }[b.status] || ''}</span>`;
+    const u = b.u != null && b.status !== 'open' ? `<b class="${b.u > 0 ? 'bt-up' : b.u < 0 ? 'bt-down' : ''}">${b.u > 0 ? '+' : ''}${b.u}u</b>` : '';
+    return `<div class="card bt"><div class="bt-head"><span class="small">${who ? `<b>${esc(who)}</b> · ` : ''}${b.legs.length > 1 ? `${b.legs.length}-leg parlay` : 'Single'}${b.book ? ` · ${esc(b.book)}` : ''}</span><span class="bt-odds">${fmtOdds(b.odds)}</span>${st}</div>
+      ${legs}<div class="bt-foot"><span class="small">${u || (b.status === 'open' ? (dec(b.odds) ? `Pays +${Math.round((dec(b.odds) - 1) * 100) / 100}u` : '') : '')}</span>${b.status === 'open' ? `<button type="button" class="ghost" data-bt-tail="${esc(who || '')}" data-bt-tailbet='${esc(JSON.stringify({ odds: b.odds, book: b.book, legs: b.legs }))}'>Tail this bet</button>` : ''}</div></div>`;
+  }
+  // "Tail": start a new bet of your own with the same picks and odds; you add your stake.
+  function tail(src) {
+    draft = { ...blankBet(), odds: src.odds ?? '', book: src.book || 'FanDuel', note: '',
+      legs: src.legs.map((l) => ({ ...blankLeg(l.sport), ...l, id: uid(), result: null })) };
+    scanMsg = 'Tailing a friend\'s bet: check the odds you get, then add your stake.';
+    location.hash = '#/bets/new';
+  }
+
+  return { init, view, forGame, gameSection, myPick, shareable, shareOne, unitStats, evalBets, friendCard, tail, onClick, afterRender, state, legText, evalLeg, settle, profit, parseSlip, _draft: () => draft, readImage, _ocr: ocr };
 })();

@@ -254,7 +254,7 @@
 
   /* ---------- views ---------- */
   let token = 0;
-  const areaOf = (p0) => (!p0 ? 'start' : p0 === 'scores' || p0 === 'game' || p0 === 'team' || p0 === 'athlete' ? 'scores' : p0 === 'settings' ? 'settings' : p0 === 'bets' ? 'bets' : 'fantasy');
+  const areaOf = (p0) => (!p0 ? 'start' : p0 === 'scores' || p0 === 'game' || p0 === 'team' || p0 === 'athlete' ? 'scores' : p0 === 'settings' ? 'settings' : p0 === 'bets' ? 'bets' : p0 === 'friends' ? 'friends' : 'fantasy');
   async function route() {
     const my = ++token;
     if (location.hash.startsWith('#/yahoo-auth')) { await Yahoo.finishSignIn(location.hash.split('?')[1], route); return; }
@@ -282,6 +282,7 @@
       let html;
       if (area === 'start') html = startView();
       else if (area === 'bets') html = await Bets.view(parts[1], parts[2], parts[3]);
+      else if (area === 'friends') html = await Friends.view(parts[1]);
       else if (area === 'settings') html = await settingsView();
       else if (parts[0] === 'scores') html = await Scores.list(parts[1], parts[2]);
       else if (parts[0] === 'game') html = await Scores.game(parts[1], parts[2], parts[3]);
@@ -325,6 +326,7 @@
     return `<div class="start">
       <a class="door" href="#/fantasy"><span class="door-k">Fantasy</span><span class="door-d">Your Sleeper football and basketball leagues: live matchups, standings, rosters, waivers and player stats.</span></a>
       <a class="door bets" href="#/bets"><span class="door-k">Bets</span><span class="door-d">Track the bets you placed on FanDuel or anywhere else: live status, automatic settling, and your profit and record.</span></a>
+      <a class="door friends" href="#/friends"><span class="door-k">Friends</span><span class="door-d">Add friends with a code, follow their bets live and tail them. They see your picks and odds, never how much you bet.</span></a>
       <a class="door alt" href="#/scores/${Scores.lastSport()}"><span class="door-k">Scores</span><span class="door-d">Live games and box scores for the NFL, college football, NBA, college basketball, NHL, MLB, MLS and the Premier League.</span></a>
     </div>
     ${APP_VERSION ? `<p class="small">To add the Live scores widget, long-press your home screen, tap Widgets, then find Gridiron Desk. App version ${esc(APP_VERSION)}.</p>` : ''}`;
@@ -1126,6 +1128,7 @@
   document.addEventListener('submit', async (e) => {
     if (e.target.id === 'espn-form') { e.preventDefault(); await ESPN.addLeague($('#espn-id').value, route); return; }
     if (Account.onSubmit(e, route)) return;
+    if (Friends.onSubmit(e, route)) return;
     if (e.target.id === 'yahoo-form') { e.preventDefault(); Yahoo.saveWorker($('#yahoo-worker').value, route); return; }
     if (e.target.id !== 'acct-form') return;
     e.preventDefault();
@@ -1186,7 +1189,7 @@
     const rep = e.target.closest('a[data-replace]');
     if (rep) { e.preventDefault(); location.replace(rep.getAttribute('href')); return; }
     if (Scores.onClick(e)) { route(); return; }
-    if (Account.onClick(e, route) || ESPN.onClick(e, route) || Yahoo.onClick(e, route)) return;
+    if (Account.onClick(e, route) || Friends.onClick(e, route) || ESPN.onClick(e, route) || Yahoo.onClick(e, route)) return;
     const b = e.target.closest('button');
     if (!b) return;
     if (settingsClick(b)) return;
@@ -1231,6 +1234,7 @@
   let betTick = 0;
   setInterval(() => {
     betTick++;
+    if (!document.hidden && Friends.state.live && /^#\/friends/.test(location.hash) && !(betTick % 3) && !document.activeElement?.matches('input')) { route(); return; }
     if (document.hidden || !Bets.state.live || !/^#\/bets(\/(live|open|settled|stats))?$/.test(location.hash)) return;
     if (Bets.state.tab !== 'live' && betTick % 3) return;
     if (document.querySelector('#view details[open]')) return; // don't close a menu the user opened
