@@ -48,15 +48,20 @@ window.Bets = (() => {
     if (!legs.length || legs.some((l) => !dec(l.odds))) return null;
     return amFromDec(legs.reduce((p, l) => p * dec(l.odds), 1));
   };
-  // A FanDuel share link (Share → Copy link in FanDuel), which opens FanDuel with the picks on the bet slip.
+  // A sportsbook share link (Share → Copy link in FanDuel, DraftKings or Fanatics), which opens that app with the
+  // picks on the bet slip. Only those books' own web addresses are kept.
   // Only FanDuel's own addresses are kept. Returns the clean link, or ''.
   function fdLink(text) {
     const m = String(text || '').match(/https:\/\/[^\s"'<>]+/);
     if (!m) return '';
     try {
       const u = new URL(m[0]);
-      return u.protocol === 'https:' && (/(^|\.)fanduel\.com$/.test(u.hostname) || u.hostname === 'fndl.co') ? u.href : '';
+      return u.protocol === 'https:' && linkBook(u.href) ? u.href : '';
     } catch { return ''; }
+  }
+  const BOOK_HOSTS = [['FanDuel', /(^|\.)(fanduel\.com|fndl\.co)$/], ['DraftKings', /(^|\.)(draftkings\.com|dkng\.co)$/], ['Fanatics', /(^|\.)(fanatics\.com|betfanatics\.com|fanaticsbetting\.com)$/]];
+  function linkBook(url) {
+    try { const h = new URL(url).hostname; return BOOK_HOSTS.find(([, re]) => re.test(h))?.[0] || ''; } catch { return ''; }
   }
   const toWin = (stake, odds) => (dec(odds) && +stake > 0 ? +stake * (dec(odds) - 1) : 0);
 
@@ -357,7 +362,7 @@ window.Bets = (() => {
       <div class="bt-foot">${tail}<details class="bt-more"><summary class="small">More</summary>
         <div class="row">${b.status === 'open' ? `<button type="button" class="ghost" data-bt-cashout="${esc(b.id)}">Cashed out…</button><button type="button" class="ghost" data-bt-status="${esc(b.id)}:void">Void</button>` : `<button type="button" class="ghost" data-bt-status="${esc(b.id)}:open">Reopen</button>`}
         <a class="btn ghost" href="#/bets/edit/${esc(b.id)}">Edit</a><button type="button" class="ghost" data-bt-delete="${esc(b.id)}">Delete</button>
-        ${fdLink(b.fdLink) ? `<a class="btn ghost" href="${esc(fdLink(b.fdLink))}" target="_blank" rel="noopener">Open in FanDuel</a>` : ''}
+        ${fdLink(b.fdLink) ? `<a class="btn ghost" href="${esc(fdLink(b.fdLink))}" target="_blank" rel="noopener">Open in ${linkBook(b.fdLink)}</a>` : ''}
         ${window.Friends?.active?.() ? `<button type="button" class="ghost" data-fr-send="${esc(b.id)}">Send to a friend</button><button type="button" class="ghost" data-bt-private="${esc(b.id)}">${b.private ? 'Show to friends' : 'Hide from friends'}</button>` : ''}</div></details></div>
       ${b.private && window.Friends?.active?.() ? '<p class="small">Hidden from friends.</p>' : ''}
     </div>`;
@@ -512,7 +517,7 @@ window.Bets = (() => {
           <label>Stake ($)<input id="bt-stake" data-bm="stake" inputmode="decimal" placeholder="10.00" value="${esc(d.stake)}" required></label>
           <label>${multi ? 'Parlay odds' : 'Odds'}<input id="bt-odds" data-bm="odds" inputmode="numeric" placeholder="${multi && autoOdds ? fmtOdds(autoOdds) : '-110'}" value="${esc(fmtOdds(odds))}" required></label>
           <label>Sportsbook<input data-bm="book" value="${esc(d.book)}" list="bt-books"></label>
-          <label class="wide">FanDuel share link (optional)<input id="bt-fdlink" data-bm="fdLink" inputmode="url" autocomplete="off" placeholder="In FanDuel: Share → Copy link, then paste here" value="${esc(d.fdLink || '')}"></label>
+          <label class="wide">Bet share link (optional: FanDuel, DraftKings or Fanatics)<input id="bt-fdlink" data-bm="fdLink" inputmode="url" autocomplete="off" placeholder="In your sportsbook app: Share → Copy link, then paste" value="${esc(d.fdLink || '')}"></label>
           <datalist id="bt-books"><option>FanDuel</option><option>DraftKings</option><option>BetMGM</option><option>Caesars</option><option>ESPN BET</option><option>Fanatics</option></datalist>
           <div class="bt-towin small" id="bt-towin">${winLine(d.stake, odds)}</div>
         </div>
@@ -584,7 +589,7 @@ window.Bets = (() => {
   function problem(d, stake, odds) {
     if (!(stake > 0)) return 'Enter how much you bet.';
     if (!odds) return 'Enter the odds, like -110 or +150.';
-    if (String(d.fdLink || '').trim() && !fdLink(d.fdLink)) return 'That isn\'t a FanDuel link. In FanDuel, open the bet, tap Share, then Copy link.';
+    if (String(d.fdLink || '').trim() && !fdLink(d.fdLink)) return 'That isn\'t a FanDuel, DraftKings or Fanatics link. In the app, open the bet, tap Share, then Copy link.';
     for (const [i, l] of d.legs.entries()) {
       const n = d.legs.length > 1 ? `Leg ${i + 1}: ` : '';
       if (l.market !== 'other' && !l.gameId) return `${n}choose the game.`;
@@ -761,7 +766,7 @@ window.Bets = (() => {
         return readImage(url);
       }
       const text = await navigator.clipboard.readText?.().catch(() => '');
-      if (fdLink(text)) { draft.fdLink = fdLink(text); const i = document.getElementById('bt-fdlink'); if (i) i.value = draft.fdLink; return setScan('Added the FanDuel link. Fill in the picks, or copy the bet\'s photo and paste that too.'); }
+      if (fdLink(text)) { draft.fdLink = fdLink(text); const i = document.getElementById('bt-fdlink'); if (i) i.value = draft.fdLink; return setScan(`Added the ${linkBook(draft.fdLink)} link. Fill in the picks, or copy the bet's photo and paste that too.`); }
       setScan(none);
     } catch {
       setScan('This browser won\'t share copied photos. Save the photo and use Read a screenshot instead.');
@@ -1013,7 +1018,7 @@ window.Bets = (() => {
     }
     const tl = t.closest('[data-bt-tailbet]');
     if (tl) {
-      // "Tail in FanDuel" is a link: let it open FanDuel, and start tracking the bet here a moment later.
+      // "Tail in FanDuel" (or DraftKings, Fanatics) is a link: let it open FanDuel, and start tracking the bet here a moment later.
       let src; try { src = JSON.parse(tl.dataset.btTailbet); } catch { return true; }
       if (tl.dataset.btFd) { src.opened = true; setTimeout(() => tail(src), 300); return false; }
       tail(src); return true;
@@ -1165,18 +1170,19 @@ window.Bets = (() => {
     return `<div class="card bt"><div class="bt-head"><span class="small">${who ? `<b>${esc(who)}</b> · ` : ''}${b.legs.length > 1 ? `${b.legs.length}-leg parlay` : 'Single'}${b.book ? ` · ${esc(b.book)}` : ''}</span><span class="bt-odds">${fmtOdds(b.odds)}</span>${st}</div>
       ${legs}<div class="bt-foot"><span class="small">${u || (b.status === 'open' ? (dec(b.odds) ? `Pays +${Math.round((dec(b.odds) - 1) * 100) / 100}u` : '') : '')}</span>${b.status === 'open' ? tailButtons(b) : ''}</div></div>`;
   }
-  // With a FanDuel link: "Tail in FanDuel" opens FanDuel with the picks on your slip and starts tracking the bet here.
+  // With a share link: "Tail in FanDuel" (or DraftKings, Fanatics) opens that app with the picks on your slip and starts tracking the bet here.
   function tailButtons(b) {
-    const src = esc(JSON.stringify({ odds: b.odds, book: b.book, legs: b.legs, fd: fdLink(b.fd) }));
+    const src = esc(JSON.stringify({ odds: b.odds, book: linkBook(b.fd) || b.book, legs: b.legs, fd: fdLink(b.fd) }));
     const fd = fdLink(b.fd);
-    if (fd) return `<span class="row bt-tails"><a class="btn" href="${esc(fd)}" target="_blank" rel="noopener" data-bt-tailbet='${src}' data-bt-fd="1">Tail in FanDuel</a><button type="button" class="ghost" data-bt-tailbet='${src}'>Just track it</button></span>`;
-    return `<span class="row bt-tails">${/fanduel/i.test(b.book || 'FanDuel') ? '<a class="btn ghost" href="https://sportsbook.fanduel.com/" target="_blank" rel="noopener">Open FanDuel</a>' : ''}<button type="button" class="ghost" data-bt-tailbet='${src}'>Tail this bet</button></span>`;
+    if (fd) return `<span class="row bt-tails"><a class="btn" href="${esc(fd)}" target="_blank" rel="noopener" data-bt-tailbet='${src}' data-bt-fd="1">Tail in ${linkBook(fd)}</a><button type="button" class="ghost" data-bt-tailbet='${src}'>Just track it</button></span>`;
+    return `<span class="row bt-tails">${(() => { const home = { fanduel: ['FanDuel', 'https://sportsbook.fanduel.com/'], draftkings: ['DraftKings', 'https://sportsbook.draftkings.com/'], fanatics: ['Fanatics', 'https://sportsbook.fanatics.com/'] }[String(b.book || 'FanDuel').toLowerCase().replace(/[^a-z]/g, '')];
+      return home ? `<a class="btn ghost" href="${home[1]}" target="_blank" rel="noopener">Open ${home[0]}</a>` : ''; })()}<button type="button" class="ghost" data-bt-tailbet='${src}'>Tail this bet</button></span>`;
   }
   // "Tail": start a new bet of your own with the same picks and odds; you add your stake.
   function tail(src) {
     draft = { ...blankBet(), odds: src.odds ?? '', book: src.book || 'FanDuel', note: '', fdLink: fdLink(src.fd),
       legs: src.legs.map((l) => ({ ...blankLeg(l.sport), ...l, id: uid(), result: null })) };
-    scanMsg = src.opened ? 'FanDuel opened with the picks on your bet slip. Once you\'ve placed it, come back, check the odds you got and add your stake.'
+    scanMsg = src.opened ? `${linkBook(src.fd) || 'Your sportsbook'} opened with the picks on your bet slip. Once you\'ve placed it, come back, check the odds you got and add your stake.`
       : 'Tailing a friend\'s bet: check the odds you get, then add your stake.';
     location.hash = '#/bets/new';
   }

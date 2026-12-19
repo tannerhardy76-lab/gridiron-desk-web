@@ -1248,6 +1248,7 @@
     if (/^#\/scores\/?$/.test(location.hash)) location.replace(`#/scores/${Scores.lastSport()}`);
   });
   Bets.init({ route });
+  Friends.init();
   route();
   Account.start();
 }

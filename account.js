@@ -147,7 +147,7 @@ window.Account = (() => {
     catch (e) { ui.err = e.message; }
     rerender();
   }
-  function signOut(rerender) { clearTimeout(timer); write('acct', null); write('acct-at', null); ui.note = 'Signed out. Your settings stay on this device.'; ui.err = ''; rerender(); }
+  function signOut(rerender) { clearTimeout(timer); write('acct', null); write('acct-at', null); window.Friends?.syncNative?.(); window.Friends?.badge?.(0); ui.note = 'Signed out. Your settings stay on this device.'; ui.err = ''; rerender(); }
   async function deleteAccount(rerender) {
     if (!confirm('Delete your Gridiron Desk account and the settings saved to it? Settings on this device stay.')) return;
     ui.err = '';
