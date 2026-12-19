@@ -1195,7 +1195,8 @@ window.Bets = (() => {
     const fd = fdLink(b.fd);
     if (fd) return `<span class="row bt-tails"><a class="btn" href="${esc(fd)}" target="_blank" rel="noopener" data-bt-tailbet='${src}' data-bt-fd="1">Tail in ${linkBook(fd)}</a><button type="button" class="ghost" data-bt-tailbet='${src}'>Just track it</button></span>`;
     return `<span class="row bt-tails">${(() => { const home = { fanduel: ['FanDuel', 'https://sportsbook.fanduel.com/'], draftkings: ['DraftKings', 'https://sportsbook.draftkings.com/'], fanatics: ['Fanatics', 'https://sportsbook.fanatics.com/'] }[String(b.book || 'FanDuel').toLowerCase().replace(/[^a-z]/g, '')];
-      return home ? `<a class="btn ghost" href="${home[1]}" target="_blank" rel="noopener">Open ${home[0]}</a>` : ''; })()}<button type="button" class="ghost" data-bt-tailbet='${src}'>Tail this bet</button></span>`;
+      return home ? `<a class="btn ghost" href="${home[1]}" target="_blank" rel="noopener">Open ${home[0]}</a>` : ''; })()}<button type="button" class="ghost" data-bt-tailbet='${src}'>Tail this bet</button></span>
+      <p class="small bt-nolink">No bet link on this one, so the app opens without the picks. To fill your slip, they share the bet in their sportsbook (Share → Copy link) and paste it into this bet (⋯ → Edit → Bet share link).</p>`;
   }
   // "Tail": start a new bet of your own with the same picks and odds; you add your stake.
   function tail(src) {

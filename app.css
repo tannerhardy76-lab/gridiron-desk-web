@@ -614,3 +614,4 @@ table.box tr.bt-mine td { background: color-mix(in srgb, var(--accent) 14%, tran
 .bt-form > .row { margin-top: 4px; }
 .bt-form > .row > button[type=submit] { flex: 1; }
 .bt-form .err:empty, .bt-scan > span:empty { display: none; }
+.bt-nolink { flex-basis: 100%; margin: 4px 0 0; }
