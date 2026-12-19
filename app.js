@@ -419,6 +419,7 @@
     };
 
     return `<div class="band"><div><h1>Settings</h1></div></div>
+      ${Account.settingsSection()}
       <section class="set"><h2>Sleeper account</h2>${acct}</section>
       ${ESPN.settingsSection()}
       ${Yahoo.settingsSection()}
@@ -1046,6 +1047,7 @@
   /* ---------- events ---------- */
   document.addEventListener('submit', async (e) => {
     if (e.target.id === 'espn-form') { e.preventDefault(); await ESPN.addLeague($('#espn-id').value, route); return; }
+    if (Account.onSubmit(e, route)) return;
     if (e.target.id === 'yahoo-form') { e.preventDefault(); Yahoo.saveWorker($('#yahoo-worker').value, route); return; }
     if (e.target.id !== 'acct-form') return;
     e.preventDefault();
@@ -1105,7 +1107,7 @@
     const rep = e.target.closest('a[data-replace]');
     if (rep) { e.preventDefault(); location.replace(rep.getAttribute('href')); return; }
     if (Scores.onClick(e)) { route(); return; }
-    if (ESPN.onClick(e, route) || Yahoo.onClick(e, route)) return;
+    if (Account.onClick(e, route) || ESPN.onClick(e, route) || Yahoo.onClick(e, route)) return;
     const b = e.target.closest('button');
     if (!b) return;
     if (settingsClick(b)) return;
@@ -1153,4 +1155,5 @@
     if (/^#\/scores\/?$/.test(location.hash)) location.replace(`#/scores/${Scores.lastSport()}`);
   });
   route();
+  Account.start();
 }

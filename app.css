@@ -429,3 +429,6 @@ details.mu { display: block; margin-bottom: 12px; }
 .espn-row .yahoo-badge { width: 34px; height: 34px; font-size: 12px; }
 .card.mu.mine { outline: 2px solid var(--accent, #0b5e34); }
 tr.bench td { opacity: .7; }
+.cloud-form { display: grid; gap: 10px; max-width: 420px; }
+.cloud-form button { justify-self: start; }
+.ok-note { color: var(--win); }
