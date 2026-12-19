@@ -219,11 +219,57 @@ window.Scores = (() => {
       <p class="small">Swipe left or right to change sports. Scores from ESPN.</p>`;
   }
 
+  /* ---------- standings ---------- */
+  // Columns per sport: [heading, stat name (the first, overall value is used), sort key].
+  const COLS = {
+    nfl: [['W', 'wins'], ['L', 'losses'], ['T', 'ties'], ['PCT', 'winPercent'], ['PF', 'pointsFor'], ['PA', 'pointsAgainst'], ['DIFF', 'pointDifferential'], ['STRK', 'streak']],
+    cfb: [['Overall', 'overall'], ['PF', 'pointsFor'], ['PA', 'pointsAgainst'], ['STRK', 'streak']],
+    nba: [['W', 'wins'], ['L', 'losses'], ['PCT', 'winPercent'], ['GB', 'gamesBehind'], ['L10', 'Last Ten Games'], ['STRK', 'streak']],
+    cbb: [['Overall', 'overall'], ['PPG', 'avgPointsFor'], ['OPP', 'avgPointsAgainst'], ['STRK', 'streak']],
+    nhl: [['GP', 'gamesPlayed'], ['W', 'wins'], ['L', 'losses'], ['OTL', 'otLosses'], ['PTS', 'points'], ['DIFF', 'pointDifferential'], ['STRK', 'streak']],
+    mlb: [['W', 'wins'], ['L', 'losses'], ['PCT', 'winPercent'], ['GB', 'gamesBehind'], ['DIFF', 'pointDifferential'], ['STRK', 'streak']],
+    soccer: [['GP', 'gamesPlayed'], ['W', 'wins'], ['D', 'ties'], ['L', 'losses'], ['GD', 'pointDifferential'], ['P', 'points']],
+  };
+  async function standings(sp) {
+    const d = await get(`https://site.api.espn.com/apis/v2/sports/${sp.path}/standings`, 600_000);
+    const groups = [];
+    (function walk(n) {
+      if (n?.standings?.entries?.length) groups.push({ name: n.name || n.abbreviation || '', entries: n.standings.entries });
+      for (const c of n?.children || []) walk(c);
+    })(d);
+    const cols = COLS[sp.kind === 'soccer' ? 'soccer' : sp.key] || COLS.nfl;
+    const stat = (e, name) => { const x = (e.stats || []).find((s) => s.name === name || s.type === name); return x ? x.displayValue ?? x.value ?? '' : ''; };
+    const num = (e, name) => +((e.stats || []).find((s) => s.name === name)?.value ?? NaN);
+    const showTies = cols.some(([h]) => h === 'T') && groups.some((g) => g.entries.some((e) => num(e, 'ties') > 0));
+    const use = cols.filter(([h]) => h !== 'T' || showTies);
+    const order = (es) => {
+      const seeds = es.map((e) => num(e, 'playoffSeed'));
+      if (sp.kind === 'soccer') return [...es].sort((a, b) => (num(a, 'rank') || 99) - (num(b, 'rank') || 99) || num(b, 'points') - num(a, 'points'));
+      if (sp.key === 'nhl') return [...es].sort((a, b) => num(b, 'points') - num(a, 'points'));
+      if (seeds.every((x) => x > 0)) return [...es].sort((a, b) => num(a, 'playoffSeed') - num(b, 'playoffSeed'));
+      return es;
+    };
+    const body = groups.length ? groups.map((g) => `<h2 class="sg-h">${esc(g.name)}</h2>
+      <div class="scroll"><table class="stand"><thead><tr><th>#</th><th>Team</th>${use.map(([h]) => `<th class="n">${h}</th>`).join('')}</tr></thead><tbody>
+      ${order(g.entries).map((e, i) => { const t = e.team || {}; const fav = isFav(sp.key, t.id);
+        return `<tr class="${fav ? 'fav-row' : ''}"><td class="small">${i + 1}</td><td><span class="st-team">${logo(t.logos?.[0]?.href)}${esc(t.shortDisplayName || t.displayName || '')}${fav ? ' <span class="fbell">★</span>' : ''}${stat(e, 'clincher') ? ` <span class="small">${esc(stat(e, 'clincher'))}</span>` : ''}</span></td>
+          ${use.map(([, n]) => `<td class="n">${esc(stat(e, n))}</td>`).join('')}</tr>`; }).join('')}
+      </tbody></table></div>`).join('') : `<div class="empty">ESPN has no ${esc(sp.label)} standings right now.</div>`;
+    state.live = false;
+    return `${tabs(sp)}
+      <div class="band"><div><h1>${esc(sp.label)} standings</h1><p class="sub">${esc(d.seasons?.[0]?.displayName || d.season?.displayName || '')}${groups.some((g) => g.entries.some((e) => isFav(sp.key, e.team?.id))) ? ' · your teams are highlighted' : ''}</p></div>
+        <div class="tools">${viewSwitch(sp, true)}</div></div>
+      ${body}
+      <p class="small">Standings from ESPN.</p>`;
+  }
+  const viewSwitch = (sp, st) => `<div class="seg"><a class="btn-seg ${st ? '' : 'on'}" href="#/scores/${sp.key}" data-replace>Scores</a><a class="btn-seg ${st ? 'on' : ''}" href="#/scores/${sp.key}/standings" data-replace>Standings</a></div>`;
+
   /* ---------- the scoreboard ---------- */
   async function list(key, when) {
     if (key === 'fav' || (!key && remember('sport') === 'fav')) return favList();
     const sp = sport(key) || sport(remember('sport')) || SPORTS[0];
     remember('sport', sp.key);
+    if (when === 'standings') return standings(sp);
     const football = sp.kind === 'football';
     let q = '';
     if (when && football && /^\d{1,2}$/.test(when)) q = `?week=${when}`;
@@ -259,7 +305,7 @@ window.Scores = (() => {
 
     return `${tabs(sp)}
       <div class="band"><div><h1>${esc(sp.label)}</h1><p class="sub">${games.length} game${games.length === 1 ? '' : 's'}${state.live ? ' · live scores refresh every 10 seconds' : ''}</p></div>
-        <div class="tools">${strip}</div></div>
+        <div class="tools">${viewSwitch(sp, false)}${strip}</div></div>
       ${alertBanner()}
       ${body}
       <p class="small">Swipe left or right to change sports. Scores from ESPN.</p>`;
@@ -538,12 +584,16 @@ window.Scores = (() => {
     const keys = ['fav', ...SPORTS.map((s) => s.key)];
     const k = location.hash.split('/')[2];
     const i = Math.max(0, keys.indexOf(keys.includes(k) ? k : SPORTS[0].key));
-    location.replace(`#/scores/${keys[(i + (dx < 0 ? 1 : -1) + keys.length) % keys.length]}`);
+    const nk = keys[(i + (dx < 0 ? 1 : -1) + keys.length) % keys.length];
+    location.replace(`#/scores/${nk}${/\/standings$/.test(location.hash) && nk !== 'fav' ? '/standings' : ''}`);
   }, { passive: true });
 
   const lastSport = () => (remember('sport') === 'fav' ? 'fav' : (sport(remember('sport')) || SPORTS[0]).key);
   const clear = () => cache.clear();
 
   const isFollowedKey = (sportKey, id) => { const sp = sport(sportKey); return !!(native && sp && isFollowed(sp, id)); };
-  return { list, game, state, onClick, lastSport, clear, SPORTS, sport, favorites, addFavorite, removeFavorite, teams, isFollowedKey, alertBanner };
+  // Alert mode for a followed team: 'all', 'big' (start and final) or 'close' (late in close games).
+  const alertMode = (sportKey, id) => follows().find((f) => f.sport === sportKey && f.id === id)?.mode || 'all';
+  const setAlertMode = (sportKey, id, mode) => { try { native?.setAlertMode?.(sportKey, id, mode); } catch {} };
+  return { list, game, state, onClick, lastSport, clear, SPORTS, sport, favorites, addFavorite, removeFavorite, teams, isFollowedKey, alertBanner, alertMode, setAlertMode };
 })();

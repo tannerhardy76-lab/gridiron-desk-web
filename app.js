@@ -272,13 +272,14 @@
       else if (parts[0] === 'game') html = await Scores.game(parts[1], parts[2], parts[3]);
       else if (parts[0] === 'league' && parts[1]) html = await leagueView(parts[1], parts[2] || 'matchups', parts[3]);
       else if (parts[0] === 'players') html = await playersView();
+      else if (parts[0] === 'compare') html = await compareView(parts[1], parts[2]);
       else html = await homeView();
       // Fantasy's own sections sit under the Fantasy tab instead of in the main header.
       if (area === 'fantasy') {
-        const sub = parts[0] === 'players' ? 'players' : 'leagues';
+        const sub = parts[0] === 'players' || parts[0] === 'compare' ? parts[0] : 'leagues';
         const sw = parts[0] === 'league' ? '' : `<div class="seg fsport" role="group" aria-label="Sport">${Object.entries(SPORT_NAME).map(([k, v]) =>
           `<button type="button" data-fsport="${k}" class="${S.sport === k ? 'on' : ''}" aria-pressed="${S.sport === k}">${v[0].toUpperCase() + v.slice(1)}</button>`).join('')}</div>`;
-        html = `<div class="fbar"><nav class="tabs ftabs" aria-label="Fantasy"><a href="#/fantasy" class="${sub === 'leagues' ? 'on' : ''}">Leagues</a><a href="#/players" class="${sub === 'players' ? 'on' : ''}">Players</a></nav>${sw}</div>${html}`;
+        html = `<div class="fbar"><nav class="tabs ftabs" aria-label="Fantasy"><a href="#/fantasy" class="${sub === 'leagues' ? 'on' : ''}">Leagues</a><a href="#/players" class="${sub === 'players' ? 'on' : ''}">Players</a><a href="#/compare" class="${sub === 'compare' ? 'on' : ''}">Compare</a></nav>${sw}</div>${html}`;
       }
       if (my !== token) return;
       view.innerHTML = html;
@@ -368,6 +369,7 @@
   applyTheme();
 
   const settingsState = { addSport: null, acctErr: '', editing: false };
+  const ALERT_MODES = [['all', 'Every score, plus start and final'], ['big', 'Just the start and the final'], ['close', 'Scores late in close games, plus the final']];
   async function settingsView() {
     const t = theme();
     const sp = Scores.sport(settingsState.addSport) || Scores.SPORTS[0];
@@ -393,7 +395,10 @@
       return `<div class="fav">${f.logo ? `<img class="lg" src="${esc(f.logo)}" alt="">` : '<span class="lg"></span>'}
         <div class="fav-n"><b>${esc(f.name)}</b><div class="small">${esc(s?.label || f.sport)}</div></div>
         ${native ? `<button type="button" class="bell ${on ? 'on' : ''}" data-bell="${esc(f.id)}" data-sport="${esc(f.sport)}" data-name="${esc(f.name)}" aria-pressed="${on}" aria-label="${on ? 'Stop' : 'Get'} score alerts for ${esc(f.name)}"><span>${on ? 'Alerts on' : 'Alerts off'}</span></button>` : ''}
-        <button type="button" class="ghost xbtn" data-unfav="${esc(f.id)}" data-sport="${esc(f.sport)}" aria-label="Remove ${esc(f.name)} from favorites">Remove</button></div>`;
+        <button type="button" class="ghost xbtn" data-unfav="${esc(f.id)}" data-sport="${esc(f.sport)}" aria-label="Remove ${esc(f.name)} from favorites">Remove</button>
+        ${native && on ? `<label class="fav-mode small">Alert me for
+          <select data-alert-mode="${esc(f.id)}" data-sport="${esc(f.sport)}" aria-label="Which alerts for ${esc(f.name)}">${ALERT_MODES.map(([k, v]) =>
+            `<option value="${k}" ${Scores.alertMode(f.sport, f.id) === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>` : ''}</div>`;
     }).join('');
 
     const swatches = (list, cur, kind) => {
@@ -407,7 +412,7 @@
       <section class="set"><h2>Sleeper account</h2>${acct}</section>
 
       <section class="set"><h2>Favorite teams</h2>
-        <p class="small">Games with your teams are pinned to the top of each scoreboard.${native ? ' Turn on alerts to get a notification when a game starts, every time either team scores, and at the final.' : ' Score alerts work in the Android app.'}</p>
+        <p class="small">Games with your teams are pinned to the top of each scoreboard.${native ? ' Turn on alerts to get a notification when a game starts, every time either team scores, and at the final, then pick which of those you want for each team.' : ' Score alerts work in the Android app.'}</p>
         ${Scores.alertBanner()}
         <div class="favs">${favRows || '<p class="small">No favorites yet.</p>'}</div>
         <div class="addfav">
@@ -750,6 +755,57 @@
   }
 
 
+  /* ---------- compare two players side by side ---------- */
+  const CMP = { league: '' };
+  const cmpLabel = (id) => { const p = pl(id); return `${p.n} (${p.p || '?'}${p.t ? ', ' + p.t : ''})`; };
+  async function compareView(a, b) {
+    const ids = [a, b].filter((x) => x && PLAYERS[x]);
+    const pool = Object.entries(PLAYERS).filter(([, p]) => p.on && p.t && p.r < 9_000_000).sort((x, y) => x[1].r - y[1].r).slice(0, 1500);
+    const pick = (i) => `<div class="cmp-pick"><label class="small" for="cmp-${i}">Player ${i + 1}</label>
+      <input id="cmp-${i}" data-cmp="${i}" list="cmp-list" placeholder="Type a name…" autocomplete="off" value="${ids[i] ? esc(cmpLabel(ids[i])) : ''}"></div>`;
+    const head = `<div class="band"><div><h1>Compare players</h1><p class="sub">Two players side by side: points, recent form, projections and who has them.</p></div></div>
+      <div class="cmp-picks">${pick(0)}${pick(1)}
+        <div class="cmp-pick"><label class="small" for="cmp-league">Score as</label>
+        <select id="cmp-league"><option value="">${S.sport === 'nba' ? 'Standard points' : 'Standard PPR'}</option>${S.leagues.map((l) => `<option value="${esc(l.league_id)}" ${l.league_id === CMP.league ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></div></div>
+      <datalist id="cmp-list">${pool.map(([id]) => `<option value="${esc(cmpLabel(id))}"></option>`).join('')}</datalist>`;
+    if (ids.length < 2) return head + `<div class="empty">${ids.length ? 'Now pick a second player.' : 'Pick two players to compare.'} Start typing a name, or tap "Compare with…" on any player's card.</div>`;
+
+    const ctx = CMP.league ? await leagueData(CMP.league).catch(() => null) : null;
+    const [seasons, all] = await Promise.all([
+      Promise.all(ids.map((id) => playerSeason(id, ctx?.league || null))),
+      Promise.all(S.leagues.map((l) => leagueData(l.league_id).catch(() => null))),
+    ]);
+    const unit = S.sport === 'nba' ? 'week' : 'game';
+    const upcoming = (x) => x.rows.filter((r) => r.kind === 'proj' || r.kind === 'tbd' || (r.kind === 'bye' && r.w >= (x.next?.w || 99))).slice(0, 3)
+      .map((r) => (r.kind === 'bye' ? `Wk ${r.w} bye` : `Wk ${r.w} ${esc(r.opp || '')}`)).join('<br>') || '—';
+    const owners = (id) => all.filter((d) => d?.my && (d.my.roster.players || []).includes(id)).map((d) => d.league.name);
+    const freeIn = (id) => all.filter((d) => d && !d.rosters.some((r) => (r.players || []).includes(id))).map((d) => d.league.name);
+    // [label, value per player, number to compare (higher wins) or null]
+    const rows = [
+      ['Team', (i) => esc(pl(ids[i]).t || 'Free agent'), null],
+      ['Age', (i) => esc(pl(ids[i]).a || '—'), null],
+      ['Injury', (i) => (pl(ids[i]).i ? `<span class="inj">${esc(pl(ids[i]).i)}</span>` : 'Healthy'), null],
+      [`${esc(seasons[0].season)} points`, (i) => fmt(seasons[i].totalPts), (i) => seasons[i].totalPts],
+      [`Per ${unit}`, (i) => (seasons[i].played.length ? fmt(seasons[i].avg) : '—'), (i) => seasons[i].avg],
+      [`Last 3 ${unit}s`, (i) => (seasons[i].last3.length ? fmt(seasons[i].l3) : '—'), (i) => seasons[i].l3],
+      [`Best ${unit}`, (i) => (seasons[i].best ? `${fmt(seasons[i].best.val)} <span class="small">wk ${seasons[i].best.w}</span>` : '—'), (i) => seasons[i].best?.val || 0],
+      ['Projected next', (i) => (seasons[i].next ? `${fmt(seasons[i].next.val)} <span class="small">wk ${seasons[i].next.w}</span>` : '—'), (i) => seasons[i].next?.val || 0],
+      [S.sport === 'nba' ? 'Weeks played' : 'Games played', (i) => String(seasons[i].played.length), (i) => seasons[i].played.length],
+      ['Coming up', (i) => upcoming(seasons[i]), null],
+      ['On your teams', (i) => { const o = owners(ids[i]); return o.length ? o.map(esc).join('<br>') : '—'; }, null],
+      ['Free in', (i) => { const f = freeIn(ids[i]); return f.length ? f.map(esc).join('<br>') : 'Rostered everywhere'; }, null],
+    ];
+    const last5 = (x) => x.played.slice(-5);
+    const spark = (x, max) => `<div class="cmp-spark">${last5(x).map((r) => `<i title="Week ${r.w}: ${fmt(r.val)}" style="height:${Math.max(4, (r.val / max) * 100)}%"></i>`).join('')}</div>`;
+    const max = Math.max(1, ...seasons.flatMap((x) => last5(x).map((r) => r.val)));
+    return head + `
+      <div class="scroll"><table class="pcmp"><thead><tr><th></th>${ids.map((id, i) => `<th>${playerHtml(id)}${spark(seasons[i], max)}<span class="small">Last ${last5(seasons[i]).length} ${unit}s</span></th>`).join('')}</tr></thead><tbody>
+      ${rows.map(([label, val, n]) => { const w = n ? (n(0) > n(1) ? 0 : n(1) > n(0) ? 1 : -1) : -1;
+        return `<tr><th scope="row">${label}</th>${ids.map((_, i) => `<td class="${i === w ? 'cmp-win' : ''}">${val(i)}</td>`).join('')}</tr>`; }).join('')}
+      </tbody></table></div>
+      <p class="small">${ctx ? `Points use ${esc(ctx.league.name)}'s scoring.` : S.sport === 'nba' ? 'Points use standard Sleeper basketball scoring.' : 'Points use standard PPR scoring.'} The better number in each row is highlighted. Stats and projections from Sleeper.</p>`;
+  }
+
   /* ---------- player card: weekly stats, projections and fantasy points ---------- */
   const n0 = (v) => { v = +v || 0; return Number.isInteger(v) ? String(v) : v.toFixed(1); };
   const STAT_COLS = {
@@ -808,6 +864,14 @@
     else sheet.close();
   }
   window.addEventListener('popstate', () => { if (sheet.open) sheet.close(); });
+  // "Compare with…" on a player card: close the card first, then open the compare page.
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-act=to-compare]');
+    if (!a) return;
+    e.preventDefault();
+    const go = () => { location.hash = a.getAttribute('href'); };
+    if (history.state?.sheet) { history.back(); setTimeout(go, 60); } else { sheet.close(); go(); }
+  });
   sheet.addEventListener('cancel', (e) => { e.preventDefault(); closeSheet(); });
   sheet.addEventListener('click', (e) => { if (e.target === sheet) closeSheet(); });
 
@@ -822,24 +886,17 @@
     }
   }
 
-  async function sheetHtml(id, p) {
-    const ctx = P.league ? await leagueData(P.league) : null;
-    const league = ctx?.league || null;
+  /* One player's season, week by week, scored with a league's rules (or the default). */
+  async function playerSeason(id, league) {
     const season = league?.season || S.season;
     const pts = scorer(league);
     const base = 'https://api.sleeper.app';
     const q = `season_type=regular&season=${encodeURIComponent(season)}`;
-    const [weeks, proj, total, mine] = await Promise.all([
+    const [weeks, proj, total] = await Promise.all([
       api(`${base}/stats/${S.sport}/player/${encodeURIComponent(id)}?${q}&grouping=week`, 300_000).then(byWeek).catch(() => ({})),
       api(`${base}/projections/${S.sport}/player/${encodeURIComponent(id)}?${q}&grouping=week`, 600_000).then(byWeek).catch(() => ({})),
       api(`${base}/stats/${S.sport}/player/${encodeURIComponent(id)}?${q}`, 300_000).catch(() => null),
-      Promise.all(S.leagues.map((l) => leagueData(l.league_id).catch(() => null))),
     ]);
-
-    // Which of my teams have him, and who has him in this league.
-    const yours = mine.filter((d) => d?.my && (d.my.roster.players || []).includes(id));
-    const holder = ctx && Object.values(ctx.teams).find((t) => (t.roster.players || []).includes(id));
-
     const cw = league ? curWeek(league) : curWeek(null);
     const done = (w) => season !== S.nfl.season || w < cw;
     const rows = [];
@@ -863,6 +920,21 @@
     const best = played.reduce((b, r) => (!b || r.val > b.val ? r : b), null);
     const next = rows.find((r) => r.kind === 'proj');
     const rank = total?.stats?.pos_rank_ppr;
+    return { season, rows, played, totalPts, avg, last3, l3, best, next, rank };
+  }
+
+  async function sheetHtml(id, p) {
+    const ctx = P.league ? await leagueData(P.league) : null;
+    const league = ctx?.league || null;
+    const [{ season, rows, played, totalPts, avg, last3, l3, best, next, rank }, mine] = await Promise.all([
+      playerSeason(id, league),
+      Promise.all(S.leagues.map((l) => leagueData(l.league_id).catch(() => null))),
+    ]);
+
+    // Which of my teams have him, and who has him in this league.
+    const yours = mine.filter((d) => d?.my && (d.my.roster.players || []).includes(id));
+    const holder = ctx && Object.values(ctx.teams).find((t) => (t.roster.players || []).includes(id));
+
     const max = Math.max(1, ...rows.map((r) => r.val || 0));
     const cols = colsFor(p.p);
 
@@ -883,7 +955,7 @@
         ${holder ? `<span class="chip ${holder.mine ? 'hot' : ''}">${holder.mine ? 'On your team' : `On ${esc(holder.name)}`}</span>` : ctx ? '<span class="chip good">Available in this league</span>' : ''}
         ${yours.length ? `<span class="chip">Yours in ${yours.length} league${yours.length > 1 ? 's' : ''}: ${yours.map((d) => esc(d.league.name)).join(', ')}</span>` : ''}
       </div>
-      <div class="row" style="align-items:center;margin:14px 0">${scoringPick}</div>
+      <div class="row" style="align-items:center;margin:14px 0">${scoringPick}<a class="btn ghost" href="#/compare/${esc(id)}" data-act="to-compare">Compare with…</a></div>
       <div class="summary sheet-sum">
         <div class="stat"><b>${fmt(totalPts)}</b><span>${esc(season)} points</span></div>
         <div class="stat"><b>${played.length ? fmt(avg) : '—'}</b><span>${S.sport === 'nba' ? `Per week (${played.length} weeks)` : `Per game (${played.length} played)`}</span></div>
@@ -939,6 +1011,17 @@
   document.addEventListener('change', async (e) => {
     const t = e.target;
     if (t.id === 'fav-sport') { settingsState.addSport = t.value; route(); }
+    if (t.dataset.cmp != null) {
+      const id = Object.keys(PLAYERS).find((k) => PLAYERS[k].on && cmpLabel(k) === t.value);
+      if (!id) return;
+      const cur = location.hash.replace(/^#\/?/, '').split('/');
+      const ids = [cur[1] || '', cur[2] || ''];
+      ids[+t.dataset.cmp] = id;
+      location.hash = `#/compare/${ids[0] || '_'}/${ids[1] || '_'}`;
+      return;
+    }
+    if (t.id === 'cmp-league') { CMP.league = t.value; route(); return; }
+    if (t.dataset.alertMode) { Scores.setAlertMode(t.dataset.sport, t.dataset.alertMode, t.value); return; }
     if (t.dataset.themeCustom && /^#[0-9a-f]{6}$/i.test(t.value)) setTheme({ [t.dataset.themeCustom]: t.value });
     if (t.id === 'season') { S.season = t.value; view.innerHTML = '<p class="loading">Loading…</p>'; await loadSeason(); location.hash = '#/fantasy'; route(); }
     if (t.id === 'week') { S.week[t.dataset.league] = +t.value; route(); }
