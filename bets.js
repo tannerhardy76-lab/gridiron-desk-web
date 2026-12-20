@@ -384,6 +384,7 @@ window.Bets = (() => {
         ${fdLink(b.fdLink) ? `<a class="btn ghost" href="${esc(fdLink(b.fdLink))}" target="_blank" rel="noopener">Open in ${linkBook(b.fdLink)}</a>` : ''}
         ${window.Friends?.active?.() ? `<button type="button" class="ghost" data-fr-send="${esc(b.id)}">Send to a friend</button><button type="button" class="ghost" data-bt-private="${esc(b.id)}">${b.private ? 'Show to friends' : 'Hide from friends'}</button>` : ''}</div></details></div>
       ${b.private && window.Friends?.active?.() ? '<p class="small">Hidden from friends.</p>' : ''}
+      ${window.Friends?.reactsOn ? Friends.reactsOn(b.id) : ''}
     </div>`;
   }
   const when = (iso) => {
@@ -1172,7 +1173,7 @@ window.Bets = (() => {
     return info;
   }
   // A friend's bet: picks, odds, live status and progress bars, and a button to track the same bet yourself.
-  function friendCard(b, info, who) {
+  function friendCard(b, info, who, owner) {
     const legs = b.legs.map((l) => {
       const e = info[b.id + ':' + l.id];
       const res = l.result || e?.result;
@@ -1187,7 +1188,7 @@ window.Bets = (() => {
     const st = b.status === 'open' ? '' : `<span class="bt-badge ${b.status}">${{ won: 'Won', lost: 'Lost', push: 'Push', void: 'Void', cashout: 'Cashed out' }[b.status] || ''}</span>`;
     const u = b.u != null && b.status !== 'open' ? `<b class="${b.u > 0 ? 'bt-up' : b.u < 0 ? 'bt-down' : ''}">${b.u > 0 ? '+' : ''}${b.u}u</b>` : '';
     return `<div class="card bt fr-bet ${b.status !== 'open' ? 'tone-' + b.status : ''}"><div class="bt-head"><span class="small">${who ? `<b>${esc(who)}</b> · ` : ''}${b.legs.length > 1 ? `${b.legs.length}-leg parlay` : 'Single'}${b.book ? ` · ${esc(b.book)}` : ''}</span><span class="bt-odds">${fmtOdds(b.odds)}</span>${st}</div>
-      <div class="bt-legs">${legs}</div><div class="bt-foot"><span class="small">${u || (b.status === 'open' ? (dec(b.odds) ? `Pays +${Math.round((dec(b.odds) - 1) * 100) / 100}u` : '') : '')}</span>${b.status === 'open' ? tailButtons(b) : ''}</div></div>`;
+      <div class="bt-legs">${legs}</div><div class="bt-foot"><span class="small">${u || (b.status === 'open' ? (dec(b.odds) ? `Pays +${Math.round((dec(b.odds) - 1) * 100) / 100}u` : '') : '')}</span>${b.status === 'open' ? tailButtons(b) : ''}</div>${owner && window.Friends ? Friends.reactBar(owner, b) : ''}</div>`;
   }
   // With a share link: "Tail in FanDuel" (or DraftKings, Fanatics) opens that app with the picks on your slip and starts tracking the bet here.
   function tailButtons(b) {

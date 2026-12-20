@@ -624,3 +624,16 @@ section + section { margin-top: 26px; }
 .card.bt.fr-bet { margin-bottom: 18px; }
 section > h2 + .card.bt { margin-top: 10px; }
 section + section { margin-top: 26px; }
+
+/* reactions */
+.fr-reacts { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 10px; margin-top: 2px; border-top: 1px solid var(--line); }
+.fr-react { min-height: 34px; padding: 0 10px; border-radius: 999px; background: var(--chip); color: var(--ink); border: 1px solid transparent; font-size: 17px; display: inline-flex; align-items: center; gap: 4px; }
+.fr-react span { font: 700 13px/1 Inter, sans-serif; }
+.fr-react.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--card)); }
+.fr-react:active { transform: scale(1.12); }
+.fr-rx { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 13px; color: var(--mute); padding-top: 6px; }
+.fr-rxlist { display: grid; gap: 0; padding: 4px 16px; }
+.fr-rxlist > div { display: grid; grid-template-columns: 28px 1fr auto; gap: 8px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.fr-rxlist > div:first-child { border-top: 0; }
+.fr-rxlist > div.new b::after { content: ' •'; color: var(--accent); }
+.fr-rxem { font-size: 20px; }
